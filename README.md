@@ -63,6 +63,8 @@ Os agentes atuais usam provedores online. O motor GGUF local ainda não está in
 - A ponte dos agentes aceita endpoints REST relativos a `api.github.com` com métodos GET, HEAD, OPTIONS, POST, PUT, PATCH e DELETE. POST `/graphql` também permite chamadas GraphQL.
 - GET, HEAD e OPTIONS podem ser usados para leitura. POST, PUT, PATCH e DELETE são colocados em aprovação humana antes da execução.
 - DELETE exige uma confirmação extra, mostrando endpoint, resumo e corpo da chamada. O Nexus não executa exclusões por conta própria.
+- A aprovação é gravada antes da execução e processada pelo WorkManager. Se o Android interromper uma escrita em um ponto ambíguo, a tarefa fica marcada para verificação manual e a operação não é repetida automaticamente.
+- A ponte usa JSON para endpoints REST/GraphQL em `api.github.com`; uploads binários e hosts especiais de upload ainda não fazem parte dela.
 - O endpoint e a operação só funcionam se o token tiver as permissões e o acesso exigidos pelo GitHub. Um fine-grained token limitado a alguns repositórios não dá acesso aos demais.
 - O token fica criptografado pelo Android Keystore. Desconectar apaga somente a cópia local; não revoga o token nas configurações do GitHub.
 
