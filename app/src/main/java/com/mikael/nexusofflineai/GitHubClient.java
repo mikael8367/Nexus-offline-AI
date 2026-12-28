@@ -57,7 +57,8 @@ final class GitHubClient {
             throw new IllegalStateException("Conecte uma conta GitHub primeiro.");
         }
         String verb = method == null ? "" : method.trim().toUpperCase();
-        if (!"GET".equals(verb) && !"POST".equals(verb)
+        if (!"GET".equals(verb) && !"HEAD".equals(verb)
+                && !"OPTIONS".equals(verb) && !"POST".equals(verb)
                 && !"PATCH".equals(verb) && !"PUT".equals(verb)
                 && !"DELETE".equals(verb)) {
             throw new IllegalArgumentException("Método GitHub não permitido para agentes.");
@@ -90,6 +91,10 @@ final class GitHubClient {
 
         if ("GET".equals(verb)) {
             builder.get();
+        } else if ("HEAD".equals(verb)) {
+            builder.head();
+        } else if ("OPTIONS".equals(verb)) {
+            builder.method("OPTIONS", null);
         } else if ("POST".equals(verb)) {
             builder.post(requestBody == null
                     ? RequestBody.create("{}", MediaType.get("application/json; charset=utf-8"))
