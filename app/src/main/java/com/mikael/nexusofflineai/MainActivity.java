@@ -517,6 +517,15 @@ public final class MainActivity extends Activity {
         body.addView(actionButton("＋  Mistral", false,
                 () -> configureProvider("mistral", null)));
         space(body, 7);
+        body.addView(actionButton("＋  OpenAI", false,
+                () -> configureProvider("openai", null)));
+        space(body, 7);
+        body.addView(actionButton("＋  DeepSeek", false,
+                () -> configureProvider("deepseek", null)));
+        space(body, 7);
+        body.addView(actionButton("＋  Together AI", false,
+                () -> configureProvider("together", null)));
+        space(body, 7);
         body.addView(actionButton("＋  API compatível personalizada", false,
                 () -> configureProvider("custom", null)));
 
@@ -608,6 +617,15 @@ public final class MainActivity extends Activity {
             } else if ("groq".equals(type)) {
                 name = "Groq";
                 endpoint = "https://api.groq.com/openai/v1/chat/completions";
+            } else if ("openai".equals(type)) {
+                name = "OpenAI";
+                endpoint = "https://api.openai.com/v1/chat/completions";
+            } else if ("deepseek".equals(type)) {
+                name = "DeepSeek";
+                endpoint = "https://api.deepseek.com/chat/completions";
+            } else if ("together".equals(type)) {
+                name = "Together AI";
+                endpoint = "https://api.together.ai/v1/chat/completions";
             } else if ("mistral".equals(type)) {
                 name = "Mistral";
                 endpoint = "https://api.mistral.ai/openai/v1/chat/completions";
