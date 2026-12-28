@@ -2098,7 +2098,7 @@ public final class MainActivity extends Activity {
             int limit = "user".equals(old.role) ? 2400 : 900;
             if (messageText.length() > limit) {
                 messageText = messageText.substring(0, limit)
-                        + "\\n[Conteúdo anterior reduzido pelo Nexus]";
+                        + "\n[Conteúdo anterior reduzido pelo Nexus]";
             }
             localContents.add(messageText);
         }
@@ -2135,8 +2135,8 @@ public final class MainActivity extends Activity {
                                 "O arquivo não contém texto compatível ou está vazio.");
                     }
                     int last = contentsForInference.length - 1;
-                    contentsForInference[last] += "\\n\\n[Conteúdo do arquivo anexado: "
-                            + attachmentName + "]\\n" + fileText;
+                    contentsForInference[last] += "\n\n[Conteúdo do arquivo anexado: "
+                            + attachmentName + "]\n" + fileText;
                 }
 
                 String answer = LlamaInference.generate(
