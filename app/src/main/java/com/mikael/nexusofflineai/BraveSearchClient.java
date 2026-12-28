@@ -35,8 +35,6 @@ final class BraveSearchClient {
                         String.valueOf(Math.max(1, Math.min(10, count))))
                 .appendQueryParameter("maximum_number_of_tokens", "4096")
                 .appendQueryParameter("context_threshold_mode", "balanced")
-                .appendQueryParameter("enable_source_metadata", "true")
-                .appendQueryParameter("safesearch", "moderate")
                 .build();
 
         HttpURLConnection connection = null;
