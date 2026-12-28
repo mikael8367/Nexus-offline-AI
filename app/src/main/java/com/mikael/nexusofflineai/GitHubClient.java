@@ -7,10 +7,23 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.concurrent.TimeUnit;
+
+import okhttp3.MediaType;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
 
 /** Read-only GitHub account and repository requests. */
 final class GitHubClient {
     private static final String API = "https://api.github.com";
+    private static final OkHttpClient AGENT_HTTP = new OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .callTimeout(45, TimeUnit.SECONDS)
+            .build();
+
     private GitHubClient() { }
 
     static JSONObject loadAccount(String token) throws Exception {
@@ -60,52 +73,63 @@ final class GitHubClient {
             throw new IllegalArgumentException("A chamada precisa permanecer na API oficial do GitHub.");
         }
 
-        HttpURLConnection connection = null;
-        try {
-            connection = (HttpURLConnection) url.openConnection();
-            connection.setRequestMethod(verb);
-            connection.setConnectTimeout(15000);
-            connection.setReadTimeout(30000);
-            connection.setUseCaches(false);
-            connection.setRequestProperty("Accept", "application/vnd.github+json");
-            connection.setRequestProperty("Authorization", "Bearer " + token);
-            connection.setRequestProperty("X-GitHub-Api-Version", "2026-03-10");
-            connection.setRequestProperty("User-Agent", "Nexus-Offline-AI");
-            if (!"GET".equals(verb) && payload != null) {
-                connection.setDoOutput(true);
-                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-                byte[] body = (payload == null ? new JSONObject() : payload)
-                        .toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
-                connection.setFixedLengthStreamingMode(body.length);
-                try (java.io.OutputStream output = connection.getOutputStream()) {
-                    output.write(body);
-                    output.flush();
-                }
-            }
+        RequestBody requestBody = null;
+        if (payload != null) {
+            requestBody = RequestBody.create(
+                    payload.toString(),
+                    MediaType.get("application/json; charset=utf-8"));
+        }
+        Request.Builder builder = new Request.Builder()
+                .url(url)
+                .header("Accept", "application/vnd.github+json")
+                .header("Authorization", "Bearer " + token)
+                .header("X-GitHub-Api-Version", "2026-03-10")
+                .header("User-Agent", "Nexus-Offline-AI");
 
-            int status = connection.getResponseCode();
-            InputStream stream = status >= 200 && status < 300
-                    ? connection.getInputStream() : connection.getErrorStream();
-            String responseBody = readLimited(stream, 1024 * 1024);
-            JSONObject result = new JSONObject();
-            result.put("http_status", status);
-            result.put("success", status >= 200 && status < 300);
-            result.put("method", verb);
-            result.put("path", path);
-            result.put("body", responseBody);
+        if ("GET".equals(verb)) {
+            builder.get();
+        } else if ("POST".equals(verb)) {
+            builder.post(requestBody == null
+                    ? RequestBody.create("{}", MediaType.get("application/json; charset=utf-8"))
+                    : requestBody);
+        } else if ("PUT".equals(verb)) {
+            builder.put(requestBody == null
+                    ? RequestBody.create("{}", MediaType.get("application/json; charset=utf-8"))
+                    : requestBody);
+        } else if ("PATCH".equals(verb)) {
+            builder.patch(requestBody == null
+                    ? RequestBody.create("{}", MediaType.get("application/json; charset=utf-8"))
+                    : requestBody);
+        } else if (requestBody == null) {
+            builder.delete();
+        } else {
+            builder.delete(requestBody);
+        }
+
+        try (Response response = AGENT_HTTP.newCall(builder.build()).execute()) {
+            String responseBody = response.body() == null
+                    ? "" : readLimited(response.body().byteStream(), 1024 * 1024);
+            int status = response.code();
+
             if (status == 401) {
                 throw new IllegalStateException("Token GitHub inválido ou expirado.");
             }
             if (status == 403) {
-                throw new IllegalStateException("GitHub negou a chamada: verifique permissões do token, políticas e limite da API. " + responseBody);
+                throw new IllegalStateException("GitHub negou a chamada: verifique permissões do token, políticas e limite da API. "
+                        + (responseBody.length() > 500 ? responseBody.substring(0, 500) : responseBody));
             }
-            if (status < 200 || status >= 300) {
+            if (!response.isSuccessful()) {
                 throw new IllegalStateException("GitHub HTTP " + status + ": "
                         + (responseBody.length() > 500 ? responseBody.substring(0, 500) : responseBody));
             }
+
+            JSONObject result = new JSONObject();
+            result.put("http_status", status);
+            result.put("success", true);
+            result.put("method", verb);
+            result.put("path", path);
+            result.put("body", responseBody);
             return result.toString();
-        } finally {
-            if (connection != null) connection.disconnect();
         }
     }
 
