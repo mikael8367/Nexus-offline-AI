@@ -1,38 +1,39 @@
 # Nexus Offline AI
 
-Aplicativo Android nativo para executar modelos GGUF localmente usando llama.cpp.
+Aplicativo Android nativo para preparar a execução local de modelos GGUF com llama.cpp.
 
-## Estado
+## Interface implementada
 
-Fundação inicial do projeto. Esta etapa ainda não contém interface gráfica, carregamento de modelos, geração de texto ou APK publicado.
+- Início com atalhos para programação, explicação de código, escrita e ideias.
+- Histórico local com busca, renomear e excluir conversas.
+- Biblioteca de arquivos GGUF com seleção e remoção do registro local.
+- Tela de conversa com seletor de modelo, anexo, ditado do Android, copiar e compartilhar.
+- Ajustes com tema escuro/claro e diagnóstico da biblioteca JNI.
+- Navegação inferior com animações leves.
+
+## Estado real da execução
+
+A interface e o armazenamento local foram implementados. O aplicativo ainda **não carrega GGUF nem gera respostas de IA**. As mensagens de conversa são salvas localmente e a interface informa explicitamente que o motor de inferência ainda não está conectado. Os anexos são registrados como URIs do seletor de documentos, mas seu conteúdo ainda não é interpretado pelo motor.
 
 ## Tecnologias
 
-- Java 17
-- C++17
+- Java 17 e C++17
 - Android Gradle Plugin 8.7.3
-- Android NDK / CMake 3.22.1
-- llama.cpp (obtido durante a configuração CMake)
-- ABI inicial: arm64-v8a
+- Android SDK 35
+- NDK e CMake 3.22.1
+- llama.cpp (atualmente obtido pelo CMake a partir de `master`)
+- ABI inicial: `arm64-v8a`
 
-## Estrutura
+## Build
 
-- `app/src/main/java`: ponto de entrada Android.
-- `app/src/main/cpp`: camada nativa JNI e configuração do llama.cpp.
-- `app/build.gradle`: configuração do módulo Android.
+O workflow GitHub Actions em `.github/workflows/android-apk.yml` compila o APK de depuração ARM64 e publica o resultado como artefato do workflow. A primeira compilação baixa o llama.cpp e precisa de conexão com a internet.
 
-## Compilação
+## Próximas etapas técnicas
 
-Abra o projeto em um ambiente Android com JDK 17, Android SDK 35, NDK e CMake 3.22.1 instalados. O CMake baixa o código do llama.cpp durante a configuração, portanto a primeira compilação exige conexão com a internet.
+1. Fixar uma revisão específica do llama.cpp e confirmar compatibilidade das APIs.
+2. Implementar carregamento/descarregamento do modelo GGUF pela JNI.
+3. Conectar a geração incremental, cancelamento e liberação de memória.
+4. Ler e processar os anexos selecionados.
+5. Validar uso de RAM, estabilidade e desempenho em dispositivos ARM64 de entrada.
 
-## Próximas etapas
-
-1. Fixar o llama.cpp em uma revisão específica após validar a compilação.
-2. Implementar ciclo de vida do modelo GGUF (abrir, descarregar e liberar recursos).
-3. Implementar tokenização e geração incremental.
-4. Adicionar seleção de arquivo GGUF usando o Storage Access Framework.
-5. Criar interface somente em uma etapa posterior.
-
-## Limitações atuais
-
-O método JNI atual apenas inicializa o backend. Ele não carrega nem executa modelos GGUF. Nenhum APK foi gerado ou testado nesta etapa.
+Nenhuma compilação real ou execução de modelo é declarada apenas pela existência do workflow ou da interface.
