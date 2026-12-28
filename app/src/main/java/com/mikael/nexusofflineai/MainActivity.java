@@ -48,8 +48,8 @@ import java.util.regex.Pattern;
 
 /**
  * Native mobile UI for Nexus Offline AI.
- * The current JNI layer initializes llama.cpp only. The interface reports
- * that limitation honestly and does not simulate generated AI responses.
+ * Online providers and the local llama.cpp GGUF engine share the chat and
+ * persistent agent interfaces. Local model execution is delegated to JNI.
  */
 public final class MainActivity extends Activity {
     private static final int REQUEST_GGUF = 101;
