@@ -2086,16 +2086,21 @@ public final class MainActivity extends Activity {
                 localHistory.add(old);
             }
         }
-        if (localHistory.size() > 6) {
+        if (!user.attachmentUri.isEmpty()) {
+            // Keep the file excerpt and latest user request inside the small context window.
+            localHistory.clear();
+            localHistory.add(user);
+        } else if (localHistory.size() > 4) {
             localHistory = new ArrayList<>(localHistory.subList(
-                    localHistory.size() - 6, localHistory.size()));
+                    localHistory.size() - 4, localHistory.size()));
         }
         ArrayList<String> localRoles = new ArrayList<>();
         ArrayList<String> localContents = new ArrayList<>();
-        for (Message old : localHistory) {
+        for (int i = 0; i < localHistory.size(); i++) {
+            Message old = localHistory.get(i);
             localRoles.add(old.role);
             String messageText = old.text == null ? "" : old.text;
-            int limit = "user".equals(old.role) ? 2400 : 900;
+            int limit = i == localHistory.size() - 1 ? 900 : 300;
             if (messageText.length() > limit) {
                 messageText = messageText.substring(0, limit)
                         + "\n[Conteúdo anterior reduzido pelo Nexus]";
@@ -2204,9 +2209,9 @@ public final class MainActivity extends Activity {
             int count;
             while ((count = input.read(buffer)) != -1) {
                 total += count;
-                if (total > 6 * 1024) {
+                if (total > 2 * 1024) {
                     throw new IllegalArgumentException(
-                            "O anexo de texto ultrapassa 6 KB. Divida o arquivo e envie uma parte menor para caber no contexto local.");
+                            "O anexo de texto ultrapassa 2 KB. Envie um trecho menor para caber no contexto local de 1024 tokens.");
                 }
                 output.write(buffer, 0, count);
             }
