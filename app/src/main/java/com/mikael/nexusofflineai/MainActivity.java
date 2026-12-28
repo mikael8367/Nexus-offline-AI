@@ -537,6 +537,21 @@ public final class MainActivity extends Activity {
         body.addView(actionButton("＋  Together AI", false,
                 () -> configureProvider("together", null)));
         space(body, 7);
+        body.addView(actionButton("＋  xAI", false,
+                () -> configureProvider("xai", null)));
+        space(body, 7);
+        body.addView(actionButton("＋  Cerebras", false,
+                () -> configureProvider("cerebras", null)));
+        space(body, 7);
+        body.addView(actionButton("＋  Fireworks AI", false,
+                () -> configureProvider("fireworks", null)));
+        space(body, 7);
+        body.addView(actionButton("＋  SambaNova", false,
+                () -> configureProvider("sambanova", null)));
+        space(body, 7);
+        body.addView(actionButton("＋  Hugging Face", false,
+                () -> configureProvider("huggingface", null)));
+        space(body, 7);
         body.addView(actionButton("＋  API compatível personalizada", false,
                 () -> configureProvider("custom", null)));
 
@@ -639,6 +654,24 @@ public final class MainActivity extends Activity {
             } else if ("together".equals(type)) {
                 name = "Together AI";
                 endpoint = "https://api.together.ai/v1/chat/completions";
+            } else if ("xai".equals(type)) {
+                name = "xAI";
+                endpoint = "https://api.x.ai/v1/chat/completions";
+            } else if ("cerebras".equals(type)) {
+                name = "Cerebras";
+                endpoint = "https://api.cerebras.ai/v1/chat/completions";
+                model = "qwen-3.8-27b";
+            } else if ("fireworks".equals(type)) {
+                name = "Fireworks AI";
+                endpoint = "https://api.fireworks.ai/inference/v1/chat/completions";
+            } else if ("sambanova".equals(type)) {
+                name = "SambaNova";
+                endpoint = "https://api.sambanova.ai/v1/chat/completions";
+                model = "gpt-oss-120b";
+            } else if ("huggingface".equals(type)) {
+                name = "Hugging Face Inference";
+                endpoint = "https://router.huggingface.co/v1/chat/completions";
+                model = "deepseek-ai/DeepSeek-V4.1-Flash";
             } else if ("mistral".equals(type)) {
                 name = "Mistral";
                 endpoint = "https://api.mistral.ai/openai/v1/chat/completions";
