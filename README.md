@@ -17,9 +17,9 @@ Aplicativo Android nativo em Java + C++ para conversar com modelos GGUF localmen
 - A inferência local usa CPU ARM64, sem offload GPU, com contexto padrão de 1024 tokens, lote de 128 e 3 threads (ajustáveis no código).
 - O modelo é carregado automaticamente na primeira mensagem local ou pelo botão “Carregar modelo selecionado na memória”.
 - Usa o template de conversa embutido no GGUF quando o template é compatível com a função da biblioteca; existe fallback simples por papéis.
-- O prompt e o histórico são limitados para reduzir falhas de memória. A geração local tem limite padrão de 256 tokens e máximo nativo de 384.
+- O prompt e o histórico são limitados para reduzir falhas de memória. A geração local tem limite padrão de 192 tokens e máximo nativo de 384.
 - Suporta nesta integração modelos GGUF causais de arquivo único. Modelos divididos em várias partes, arquiteturas encoder-decoder, multimodais, áudio e visão não são tratados pelo fluxo de chat.
-- Anexos locais de texto e código podem ser lidos até 6 KB. PDF, imagens, áudio e arquivos binários não são interpretados pelo modelo local.
+- Anexos locais de texto e código podem ser lidos até 2 KB. PDF, imagens, áudio e arquivos binários não são interpretados pelo modelo local.
 - A geração ocorre em uma thread de trabalho; a inferência nativa é serializada para evitar uso simultâneo do mesmo contexto.
 
 **Compatibilidade e memória:** o projeto mantém minSdk 26 para Android 8+ e compila somente arm64-v8a. O caminho de inferência foi configurado com perfil conservador para aparelhos como o Galaxy A12, mas o tamanho de GGUF que cabe depende da quantização, do espaço de RAM disponível e da memória usada pelo próprio Android. Um GGUF pode falhar ao carregar ou gerar por falta de memória; prefira modelos pequenos e quantizados e feche outros aplicativos. Nenhum modelo específico foi confirmado em dispositivo real nesta etapa.
