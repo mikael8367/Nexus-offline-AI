@@ -616,7 +616,7 @@ public final class MainActivity extends Activity {
             } else if ("claude".equals(type)) {
                 name = "Anthropic Claude";
                 endpoint = "https://api.anthropic.com/v1/messages";
-                model = "claude-sonnet-5-5";
+                model = "claude-sonnet-5-6";
             } else if ("openrouter".equals(type)) {
                 name = "OpenRouter";
                 endpoint = "https://openrouter.ai/api/v1/chat/completions";
@@ -624,12 +624,14 @@ public final class MainActivity extends Activity {
             } else if ("groq".equals(type)) {
                 name = "Groq";
                 endpoint = "https://api.groq.com/openai/v1/chat/completions";
+                model = "openai/gpt-oss-120b";
             } else if ("openai".equals(type)) {
                 name = "OpenAI";
                 endpoint = "https://api.openai.com/v1/chat/completions";
             } else if ("deepseek".equals(type)) {
                 name = "DeepSeek";
                 endpoint = "https://api.deepseek.com/chat/completions";
+                model = "deepseek-flash";
             } else if ("together".equals(type)) {
                 name = "Together AI";
                 endpoint = "https://api.together.ai/v1/chat/completions";
@@ -739,7 +741,8 @@ public final class MainActivity extends Activity {
     }
 
     private void showProviderMenu(AiProvider provider) {
-        String[] options = {"Usar nesta conversa", "Editar", "Testar conexão", "Remover"};
+        String[] options = {"Usar nesta conversa", "Editar", "Testar conexão",
+                "Buscar modelos disponíveis", "Remover"};
         new AlertDialog.Builder(this).setTitle(provider.name).setItems(options,
                 (dialog, which) -> {
                     if (which == 0) {
@@ -750,6 +753,8 @@ public final class MainActivity extends Activity {
                         configureProvider(provider.type, provider);
                     } else if (which == 2) {
                         testProvider(provider);
+                    } else if (which == 3) {
+                        showProviderModels(provider);
                     } else {
                         new AlertDialog.Builder(this)
                                 .setTitle("Remover provedor?")
@@ -766,6 +771,47 @@ public final class MainActivity extends Activity {
                                 }).show();
                     }
                 }).show();
+    }
+
+
+    private void showProviderModels(AiProvider provider) {
+        String key = SecureStore.get(this, "ai_key_" + provider.id);
+        if (key.isEmpty()) {
+            toast("A chave deste provedor não está disponível. Edite a conexão.");
+            return;
+        }
+        toast("Buscando modelos disponíveis...");
+        networkExecutor.execute(() -> {
+            try {
+                JSONArray models = AiProviderClient.listModels(
+                        provider.type, provider.endpoint, key);
+                runOnUiThread(() -> {
+                    if (isFinishing()) return;
+                    if (models.length() == 0) {
+                        toast("O provedor não retornou modelos disponíveis.");
+                        return;
+                    }
+                    String[] options = new String[models.length()];
+                    for (int i = 0; i < models.length(); i++) {
+                        options[i] = models.optString(i, "");
+                    }
+                    new AlertDialog.Builder(this)
+                            .setTitle("Escolha um modelo • " + provider.name)
+                            .setItems(options, (dialog, which) -> {
+                                provider.model = options[which];
+                                saveData();
+                                renderTab("ai");
+                                toast("Modelo selecionado: " + provider.model);
+                            })
+                            .setNegativeButton("Cancelar", null)
+                            .show();
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    if (!isFinishing()) toast("Não foi possível listar modelos: " + safeError(error));
+                });
+            }
+        });
     }
 
     private void testProvider(AiProvider provider) {
