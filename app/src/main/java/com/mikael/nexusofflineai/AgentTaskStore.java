@@ -116,6 +116,7 @@ final class AgentTaskStore {
             item.put("finalReport", task.finalReport);
             item.put("pendingGithubAction", task.pendingGithubAction);
             item.put("lastGithubResult", task.lastGithubResult);
+            item.put("lastBrowserResult", task.lastBrowserResult);
             item.put("geminiInteractionId", task.geminiInteractionId);
             item.put("geminiProviderId", task.geminiProviderId);
             item.put("geminiModel", task.geminiModel);
@@ -140,6 +141,7 @@ final class AgentTaskStore {
         task.finalReport = item.optString("finalReport", "");
         task.pendingGithubAction = item.optString("pendingGithubAction", "");
         task.lastGithubResult = item.optString("lastGithubResult", "");
+        task.lastBrowserResult = item.optString("lastBrowserResult", "");
         task.geminiInteractionId = item.optString("geminiInteractionId", "");
         task.geminiProviderId = item.optString("geminiProviderId", "");
         task.geminiModel = item.optString("geminiModel", "");
@@ -162,6 +164,7 @@ final class AgentTaskStore {
         String finalReport = "";
         String pendingGithubAction = "";
         String lastGithubResult = "";
+        String lastBrowserResult = "";
         String geminiInteractionId = "";
         String geminiProviderId = "";
         String geminiModel = "";
