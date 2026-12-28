@@ -77,6 +77,94 @@ final class AiProviderClient {
         }
     }
 
+
+    static GeminiResult geminiChat(String endpoint, String model, String apiKey,
+                                   String prompt, String previousInteractionId) throws Exception {
+        if (!"https://generativelanguage.googleapis.com/v1beta/interactions".equals(endpoint)) {
+            throw new IllegalArgumentException("Endpoint da Gemini Interactions API inválido.");
+        }
+        if (model == null || model.trim().isEmpty()) {
+            throw new IllegalArgumentException("Informe o ID do modelo Gemini.");
+        }
+        if (apiKey == null || apiKey.trim().isEmpty()) {
+            throw new IllegalArgumentException("Configure a chave Gemini.");
+        }
+
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(endpoint).openConnection();
+            connection.setRequestMethod("POST");
+            connection.setConnectTimeout(20000);
+            connection.setReadTimeout(90000);
+            connection.setDoOutput(true);
+            connection.setUseCaches(false);
+            connection.setRequestProperty("Accept", "application/json");
+            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            connection.setRequestProperty("x-goog-api-key", apiKey);
+            connection.setRequestProperty("User-Agent", "Nexus-Offline-AI/0.2.0");
+
+            JSONObject payload = new JSONObject();
+            payload.put("model", model.trim());
+            payload.put("input", prompt);
+            if (previousInteractionId != null && !previousInteractionId.isEmpty()) {
+                payload.put("previous_interaction_id", previousInteractionId);
+            }
+
+            byte[] body = payload.toString().getBytes(StandardCharsets.UTF_8);
+            connection.setFixedLengthStreamingMode(body.length);
+            try (OutputStream output = connection.getOutputStream()) {
+                output.write(body);
+                output.flush();
+            }
+
+            int status = connection.getResponseCode();
+            InputStream stream = status >= 200 && status < 300
+                    ? connection.getInputStream() : connection.getErrorStream();
+            String responseText = readLimited(stream, 1024 * 1024);
+            if (status < 200 || status >= 300) {
+                throw new IllegalStateException(readApiError(responseText, status));
+            }
+
+            JSONObject response = new JSONObject(responseText);
+            String answer = response.optString("output_text", "");
+            if (answer.isEmpty()) {
+                JSONArray steps = response.optJSONArray("steps");
+                if (steps != null) {
+                    StringBuilder collected = new StringBuilder();
+                    for (int i = 0; i < steps.length(); i++) {
+                        JSONObject step = steps.optJSONObject(i);
+                        if (step == null || !"model_output".equals(step.optString("type"))) continue;
+                        JSONArray content = step.optJSONArray("content");
+                        if (content == null) continue;
+                        for (int j = 0; j < content.length(); j++) {
+                            JSONObject part = content.optJSONObject(j);
+                            if (part != null && "text".equals(part.optString("type"))) {
+                                collected.append(part.optString("text", ""));
+                            }
+                        }
+                    }
+                    answer = collected.toString();
+                }
+            }
+            if (answer.trim().isEmpty()) {
+                throw new JSONException("A Gemini API não retornou texto.");
+            }
+            return new GeminiResult(answer, response.optString("id", ""));
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    static final class GeminiResult {
+        final String text;
+        final String interactionId;
+
+        GeminiResult(String text, String interactionId) {
+            this.text = text;
+            this.interactionId = interactionId;
+        }
+    }
+
     private static String readApiError(String body, int status) {
         try {
             JSONObject json = new JSONObject(body);
