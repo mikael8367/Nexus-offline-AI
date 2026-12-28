@@ -32,9 +32,9 @@ final class GitHubClient {
 
 
     /**
-     * Agent-facing REST bridge. GET is read-only and may run immediately.
-     * POST/PATCH/PUT must be approved by the user before this method is called.
-     * DELETE is intentionally unavailable to autonomous agents.
+     * Agent-facing REST bridge. GET may run during an agent cycle.
+     * POST/PATCH/PUT/DELETE may only be invoked after separate user approval.
+     * The connected token's scopes still determine which GitHub operations succeed.
      */
     static String agentRequest(String token, String method, String path,
                                JSONObject payload) throws Exception {
