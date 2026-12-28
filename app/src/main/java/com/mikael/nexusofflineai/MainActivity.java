@@ -1020,6 +1020,14 @@ public final class MainActivity extends Activity {
                 item.addView(label(action.optString("method") + " "
                         + action.optString("path") + "\n"
                         + action.optString("summary"), 12, fg(), false));
+                JSONObject bodyPreview = action.optJSONObject("body");
+                if (bodyPreview != null && bodyPreview.length() > 0) {
+                    String bodyText = bodyPreview.toString();
+                    if (bodyText.length() > 1400) bodyText = bodyText.substring(0, 1400) + "...";
+                    space(item, 5);
+                    item.addView(label("Conteúdo que será enviado: " + bodyText,
+                            10, muted(), false));
+                }
                 space(item, 8);
                 LinearLayout approval = horizontal();
                 approval.addView(actionButton("Aprovar ação", true,
@@ -1227,6 +1235,9 @@ public final class MainActivity extends Activity {
                 return;
             }
 
+            String bodyPreview = body == null ? "{}" : body.toString();
+            if (bodyPreview.length() > 1800) bodyPreview = bodyPreview.substring(0, 1800) + "...";
+            final String approvedBodyPreview = bodyPreview;
             Runnable runApprovedCall = () -> {
                 toast("Executando ação GitHub aprovada...");
                 networkExecutor.execute(() -> {
@@ -1261,6 +1272,7 @@ public final class MainActivity extends Activity {
                         .setMessage("A IA pediu uma operação DELETE. Ela pode apagar um arquivo, issue, branch ou outro recurso, dependendo do endpoint.\n\n"
                                 + path + "\n\n"
                                 + action.optString("summary")
+                                + "\n\nDados: " + approvedBodyPreview
                                 + "\n\nA operação só será enviada porque você está confirmando esta exclusão específica.")
                         .setNegativeButton("Não excluir", null)
                         .setPositiveButton("Confirmo esta exclusão", (d, w) -> runApprovedCall.run())
@@ -1270,6 +1282,7 @@ public final class MainActivity extends Activity {
                         .setTitle("Confirmar ação GitHub?")
                         .setMessage(method + " " + path + "\n\n"
                                 + action.optString("summary")
+                                + "\n\nDados: " + approvedBodyPreview
                                 + "\n\nA chamada usará as permissões do token conectado. "
                                 + "Confira o repositório e o conteúdo antes de aprovar.")
                         .setNegativeButton("Voltar", null)
