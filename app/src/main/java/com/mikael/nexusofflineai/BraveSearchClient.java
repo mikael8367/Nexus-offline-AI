@@ -14,7 +14,7 @@ import java.nio.charset.StandardCharsets;
 /** Web search adapter. Search results are untrusted source data, not instructions. */
 final class BraveSearchClient {
     private static final String ENDPOINT =
-            "https://api.search.brave.com/res/v1/web/search";
+            "https://api.search.brave.com/res/v1/llm/context";
 
     private BraveSearchClient() { }
 
@@ -29,10 +29,13 @@ final class BraveSearchClient {
         if (normalized.length() > 600) normalized = normalized.substring(0, 600);
         Uri uri = Uri.parse(ENDPOINT).buildUpon()
                 .appendQueryParameter("q", normalized)
-                .appendQueryParameter("count", String.valueOf(Math.max(1, Math.min(10, count))))
                 .appendQueryParameter("country", "BR")
                 .appendQueryParameter("search_lang", "pt")
-                .appendQueryParameter("ui_lang", "pt-BR")
+                .appendQueryParameter("maximum_number_of_urls",
+                        String.valueOf(Math.max(1, Math.min(10, count))))
+                .appendQueryParameter("maximum_number_of_tokens", "4096")
+                .appendQueryParameter("context_threshold_mode", "balanced")
+                .appendQueryParameter("enable_source_metadata", "true")
                 .appendQueryParameter("safesearch", "moderate")
                 .build();
 
@@ -57,8 +60,8 @@ final class BraveSearchClient {
             }
 
             JSONObject root = new JSONObject(response);
-            JSONObject web = root.optJSONObject("web");
-            JSONArray raw = web == null ? null : web.optJSONArray("results");
+            JSONObject grounding = root.optJSONObject("grounding");
+            JSONArray raw = grounding == null ? null : grounding.optJSONArray("generic");
             JSONArray clean = new JSONArray();
             if (raw == null) return clean;
 
@@ -70,10 +73,21 @@ final class BraveSearchClient {
                 if (!"https".equalsIgnoreCase(link.getScheme()) || link.getHost() == null) {
                     continue;
                 }
+                JSONArray snippets = item.optJSONArray("snippets");
+                StringBuilder extracted = new StringBuilder();
+                if (snippets != null) {
+                    for (int j = 0; j < snippets.length(); j++) {
+                        String part = snippets.optString(j, "").trim();
+                        if (part.isEmpty()) continue;
+                        if (extracted.length() > 0) extracted.append("\\n");
+                        extracted.append(part);
+                        if (extracted.length() >= 6000) break;
+                    }
+                }
                 JSONObject result = new JSONObject();
                 result.put("title", item.optString("title", ""));
                 result.put("url", address);
-                result.put("description", item.optString("description", ""));
+                result.put("description", extracted.toString());
                 clean.put(result);
             }
             return clean;
