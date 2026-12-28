@@ -428,6 +428,9 @@ public final class MainActivity extends Activity {
         space(body, 11);
         body.addView(actionButton("＋  Adicionar arquivo GGUF", true,
                 this::openGgufPicker));
+        space(body, 7);
+        body.addView(actionButton("Carregar modelo selecionado na memória", false,
+                this::loadSelectedLocalModel));
 
         space(body, 17);
         LinearLayout tip = card();
@@ -2492,6 +2495,36 @@ public final class MainActivity extends Activity {
                 }).show();
     }
 
+    private void loadSelectedLocalModel() {
+        ModelFile model = selectedModel();
+        if (model == null) {
+            toast("Selecione um GGUF na lista antes de carregar.");
+            return;
+        }
+        if (!LlamaInference.isAvailable()) {
+            toast("O motor nativo ainda não está disponível neste build.");
+            return;
+        }
+        final String uri = model.uri;
+        toast("Carregando o GGUF. O primeiro carregamento pode demorar.");
+        networkExecutor.execute(() -> {
+            try {
+                String status = LlamaInference.load(getApplicationContext(), uri);
+                runOnUiThread(() -> {
+                    if (isFinishing()) return;
+                    toast(status);
+                    if ("models".equals(activeTab)) renderTab("models");
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    if (isFinishing()) return;
+                    toast("Falha ao carregar GGUF: " + safeError(error));
+                    if ("models".equals(activeTab)) renderTab("models");
+                });
+            }
+        });
+    }
+
     private void showModelMenu(ModelFile model) {
         String[] options = {"Usar na conversa", "Renomear", "Remover da biblioteca"};
         new AlertDialog.Builder(this).setTitle(model.name).setItems(options,
@@ -2509,12 +2542,11 @@ public final class MainActivity extends Activity {
                                 .setMessage("O Nexus removerá somente o registro. O arquivo original no armazenamento não será apagado.")
                                 .setNegativeButton("Cancelar", null)
                                 .setPositiveButton("Remover", (d, w) -> {
+                                    boolean wasSelected = selectedModelUri.equals(model.uri);
+                                    boolean wasLoaded = LlamaInference.isLoaded(model.uri);
                                     models.remove(model);
-                                    if (selectedModelUri.equals(model.uri)) selectedModelUri = "";
-                                    if (model.uri.equals(selectedModelUri)) {
-                                        selectedModelUri = "";
-                                        LlamaInference.unload();
-                                    }
+                                    if (wasSelected) selectedModelUri = "";
+                                    if (wasLoaded) LlamaInference.unload();
                                     if (!isUriReferencedByChat(model.uri)
                                             && !isUriReferencedByAgent(model.uri)) {
                                         releaseDocumentReadPermission(Uri.parse(model.uri));
