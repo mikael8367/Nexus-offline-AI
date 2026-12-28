@@ -1320,10 +1320,12 @@ public final class MainActivity extends Activity {
                     String answer = AiProviderClient.chat(
                             requestEndpoint, requestModel, requestKey, payload);
                     runOnUiThread(() -> {
+                        if (isFinishing()) return;
                         isSending = false;
                         pending.text = answer;
                         saveData();
                         if (requestChatId.equals(activeChatId) && isChatVisible()) {
+                            draftText = composeInput.getText().toString();
                             renderChat();
                         } else {
                             toast("Resposta recebida e salva no histórico.");
@@ -1331,11 +1333,13 @@ public final class MainActivity extends Activity {
                     });
                 } catch (Exception error) {
                     runOnUiThread(() -> {
+                        if (isFinishing()) return;
                         isSending = false;
                         pending.text = "Falha ao consultar " + provider.name + ": "
                                 + safeError(error);
                         saveData();
                         if (requestChatId.equals(activeChatId) && isChatVisible()) {
+                            draftText = composeInput.getText().toString();
                             renderChat();
                         } else {
                             toast("A consulta falhou. Veja a conversa no histórico.");
@@ -1673,6 +1677,11 @@ public final class MainActivity extends Activity {
                 activeAiProviderId = "local";
             }
 
+            if (SecureStore.get(this, "github_token").isEmpty()) {
+                githubUsername = "";
+                githubRepos.clear();
+            }
+
             JSONArray modelArray = new JSONArray(prefs.getString("models", "[]"));
             for (int i = 0; i < modelArray.length(); i++) {
                 JSONObject obj = modelArray.getJSONObject(i);
@@ -1698,6 +1707,11 @@ public final class MainActivity extends Activity {
                         message.attachmentName = m.optString("attachmentName", "");
                         message.attachmentUri = m.optString("attachmentUri", "");
                         chat.messages.add(message);
+                    }
+                }
+                for (Message message : chat.messages) {
+                    if (message.text.startsWith("Gerando resposta com ")) {
+                        message.text = "A consulta foi interrompida antes de terminar. Envie a mensagem novamente.";
                     }
                 }
                 conversations.add(chat);
