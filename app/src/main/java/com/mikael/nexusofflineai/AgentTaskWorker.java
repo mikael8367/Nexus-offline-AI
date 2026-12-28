@@ -185,7 +185,7 @@ public final class AgentTaskWorker extends Worker {
                 String method = githubAction.optString("method", "GET").toUpperCase();
                 String path = githubAction.optString("path", "");
                 JSONObject body = githubAction.optJSONObject("body");
-                if ("GET".equals(method)) {
+                if ("GET".equals(method) || "HEAD".equals(method) || "OPTIONS".equals(method)) {
                     task.lastGithubResult = GitHubClient.agentRequest(
                             githubToken, method, path, null);
                     if (task.lastGithubResult.length() > 16000) {
@@ -255,7 +255,7 @@ public final class AgentTaskWorker extends Worker {
                     .append(task.lastGithubResult).append("\n");
         }
         prompt.append("GitHub conectado: ").append(!githubToken.isEmpty()).append("\n");
-        prompt.append("Se precisar consultar o GitHub, produza github_action com method GET e path relativo /repos/... ou /user/.... ");
+        prompt.append("Se precisar consultar o GitHub, use GET, HEAD ou OPTIONS em github_action com path relativo /repos/... ou /user/.... ");
         prompt.append("Se precisar criar, editar ou excluir recursos, solicite POST, PATCH, PUT ou DELETE em github_action. Toda escrita exige aprovação humana; DELETE recebe confirmação extra na interface. ");
         prompt.append("Nunca afirme que uma alteração ocorreu antes de receber o resultado da API.\n");
         prompt.append("Trabalhe somente uma etapa agora. Retorne APENAS um objeto JSON válido, sem markdown, com campos: ");
@@ -263,7 +263,7 @@ public final class AgentTaskWorker extends Worker {
         prompt.append("\"next_search_query\":\"consulta web da próxima etapa\",");
         prompt.append("\"final_report\":\"relatório final se concluído\",");
         prompt.append("\"browse_url\":\"URL HTTPS opcional para abrir\",");
-        prompt.append("\"github_action\":null ou {\"method\":\"GET|POST|PATCH|PUT|DELETE\",");
+        prompt.append("\"github_action\":null ou {\"method\":\"GET|HEAD|OPTIONS|POST|PATCH|PUT|DELETE\",");
         prompt.append("\"path\":\"/caminho da API GitHub\",\"summary\":\"o que pretende fazer\",");
         prompt.append("\"body\":{}}}. Não invente resultados nem afirme executar ações que não foram aprovadas. ");
         prompt.append("Conclua quando o objetivo estiver atendido ou quando não houver próximo passo útil.");
