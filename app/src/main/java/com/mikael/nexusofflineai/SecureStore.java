@@ -32,6 +32,7 @@ final class SecureStore {
 
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey());
+        cipher.updateAAD(name.getBytes(StandardCharsets.UTF_8));
         byte[] encrypted = cipher.doFinal(value.getBytes(StandardCharsets.UTF_8));
         byte[] iv = cipher.getIV();
         ByteBuffer packed = ByteBuffer.allocate(4 + iv.length + encrypted.length);
@@ -63,6 +64,7 @@ final class SecureStore {
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(),
                     new GCMParameterSpec(GCM_TAG_BITS, iv));
+            cipher.updateAAD(name.getBytes(StandardCharsets.UTF_8));
             return new String(cipher.doFinal(encrypted), StandardCharsets.UTF_8);
         } catch (Exception error) {
             // Never return a possibly corrupted credential.
