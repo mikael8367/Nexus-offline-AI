@@ -33,6 +33,9 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Locale;
 import java.util.List;
@@ -218,8 +221,10 @@ public final class MainActivity extends Activity {
                 ? "Nenhum modelo selecionado" : selected.name, 18, fg(), true));
         space(modelCard, 6);
         modelCard.addView(label(selected == null
-                ? "Importe um arquivo .gguf para preparar sua biblioteca local."
-                : "Arquivo registrado. O carregamento pelo motor ainda está em integração.",
+                ? "Importe um GGUF. Modelos pequenos e quantizados são mais adequados ao A12."
+                : (LlamaInference.isLoaded(selected.uri)
+                    ? LlamaInference.status()
+                    : "Selecionado. O modelo será carregado automaticamente no primeiro envio."),
                 13, muted(), false));
         space(modelCard, 13);
         modelCard.addView(actionButton("＋  Importar modelo GGUF", true,
@@ -409,7 +414,7 @@ public final class MainActivity extends Activity {
         space(engine, 8);
         engine.addView(label("llama.cpp • CPU / ARM64", 17, fg(), true));
         space(engine, 5);
-        engine.addView(label("O backend nativo está preparado. Abertura do GGUF, contexto e geração de texto ainda precisam ser conectados.",
+        engine.addView(label("llama.cpp carrega GGUF pela JNI e executa inferência CPU. Contexto padrão: 1024 tokens; 3 threads; sem aceleração gráfica.",
                 13, muted(), false));
         body.addView(engine);
 
@@ -459,10 +464,13 @@ public final class MainActivity extends Activity {
             LinearLayout details = vertical();
             details.addView(label(model.name, 13, fg(), true));
             space(details, 4);
-            details.addView(label(model.uri.equals(selectedModelUri)
-                    ? "Selecionado • ainda não carregado"
-                    : "GGUF • referência salva neste aparelho",
-                    11, model.uri.equals(selectedModelUri) ? accent() : muted(), false));
+            details.addView(label(LlamaInference.isLoaded(model.uri)
+                    ? "Carregado na memória • CPU ARM64"
+                    : (model.uri.equals(selectedModelUri)
+                        ? "Selecionado • carrega no primeiro chat"
+                        : "GGUF • referência salva neste aparelho"),
+                    11, LlamaInference.isLoaded(model.uri) ? accent()
+                        : (model.uri.equals(selectedModelUri) ? accent() : muted()), false));
             item.addView(details, new LinearLayout.LayoutParams(0, -2, 1f));
 
             TextView more = label("⋯", 22, muted(), true);
@@ -474,7 +482,7 @@ public final class MainActivity extends Activity {
                 activeAiProviderId = "local";
                 saveData();
                 renderTab("models");
-                Toast.makeText(this, "Selecionado. Ainda não carregado na memória.",
+                Toast.makeText(this, "Modelo selecionado. Ele será carregado no próximo envio.",
                         Toast.LENGTH_LONG).show();
             });
             more.setOnClickListener(v -> showModelMenu(model));
@@ -499,7 +507,7 @@ public final class MainActivity extends Activity {
         space(local, 7);
         local.addView(label("llama.cpp • GGUF local", 16, fg(), true));
         space(local, 5);
-        local.addView(label("Execução no aparelho, sem enviar conversas para serviços externos. O carregador e a geração local ainda estão em desenvolvimento.",
+        local.addView(label("Inferência real no dispositivo com llama.cpp, GGUF, template de conversa do próprio modelo e execução CPU offline.",
                 12, muted(), false));
         space(local, 10);
         body.addView(local);
@@ -919,7 +927,7 @@ public final class MainActivity extends Activity {
         space(capability, 7);
         capability.addView(label("Pesquisa web + etapas com checkpoints", 16, fg(), true));
         space(capability, 5);
-        capability.addView(label("O agente pesquisa na web, envia as fontes ao provedor de IA escolhido e salva o progresso a cada etapa. As tarefas podem ser retomadas quando o Android permitir executar o trabalho em segundo plano.",
+        capability.addView(label("O agente pode usar um GGUF local ou um provedor online. Com a chave Brave configurada, também pesquisa na web; cada etapa salva o progresso para retomada quando o Android permitir.",
                 12, muted(), false));
         space(capability, 10);
         capability.addView(actionButton(
@@ -930,11 +938,14 @@ public final class MainActivity extends Activity {
 
         space(body, 15);
         AiProvider activeProvider = findAiProvider(activeAiProviderId);
-        String activeName = activeProvider == null
-                ? "Nenhum provedor online selecionado" : activeProvider.name + " • " + activeProvider.model;
+        ModelFile activeLocalModel = selectedModel();
+        String activeName = activeProvider != null
+                ? activeProvider.name + " • " + activeProvider.model
+                : (activeLocalModel == null ? "Nenhum GGUF selecionado"
+                    : "Local • " + activeLocalModel.name);
         body.addView(sectionTitle("IA usada pelos agentes", activeName));
         space(body, 8);
-        body.addView(actionButton("Escolher IA online", false, () -> renderTab("ai")));
+        body.addView(actionButton("Escolher IA ou modelo", false, () -> renderTab("ai")));
 
         space(body, 17);
         body.addView(sectionTitle("Criar uma tarefa", "Defina o objetivo e os limites"));
@@ -965,7 +976,7 @@ public final class MainActivity extends Activity {
         LinearLayout local = card();
         local.addView(label("Agentes locais", 14, fg(), true));
         space(local, 5);
-        local.addView(label("A lista de GGUF local já está na aba Modelos, mas o carregador llama.cpp ainda não está ligado à geração. Por isso, tarefas autônomas locais serão ativadas depois da integração real do motor.",
+        local.addView(label("Agentes locais agora usam o modelo GGUF selecionado e podem continuar sem rede quando a pesquisa web não estiver configurada. A execução continua sujeita ao agendamento e às restrições do Android.",
                 12, muted(), false));
         body.addView(local);
 
@@ -1116,20 +1127,29 @@ public final class MainActivity extends Activity {
     }
 
     private void showCreateAgentTaskDialog() {
-        AiProvider provider = findAiProvider(activeAiProviderId);
-        if (provider == null) {
-            toast("Selecione primeiro um provedor de IA online na aba IAs.");
+        final boolean localMode = "local".equals(activeAiProviderId);
+        final AiProvider provider = localMode ? null : findAiProvider(activeAiProviderId);
+        final ModelFile localModel = localMode ? selectedModel() : null;
+
+        if (localMode && localModel == null) {
+            toast("Selecione um modelo GGUF antes de criar um agente local.");
+            renderTab("models");
             return;
         }
-        if (SecureStore.get(this, "brave_search_key").isEmpty()) {
-            toast("Configure primeiro a chave da pesquisa web.");
+        if (!localMode && provider == null) {
+            toast("Escolha primeiro uma IA na aba IAs.");
+            return;
+        }
+        final String searchKey = SecureStore.get(this, "brave_search_key");
+        if (!localMode && searchKey.isEmpty()) {
+            toast("Configure a chave de pesquisa web para usar agentes com IA online.");
             showBraveKeyDialog();
             return;
         }
 
         LinearLayout form = vertical();
         form.setPadding(dp(4), dp(5), dp(4), dp(5));
-        EditText title = formField("Nome da tarefa", "Pesquisa de IA");
+        EditText title = formField("Nome da tarefa", "Agente Nexus");
         EditText objective = formField("O que o agente deve pesquisar e entregar?", "");
         objective.setSingleLine(false);
         objective.setMinLines(3);
@@ -1143,8 +1163,10 @@ public final class MainActivity extends Activity {
         EditText steps = formField("Máximo de etapas (1 a 100)", "20");
         steps.setInputType(InputType.TYPE_CLASS_NUMBER);
 
-        form.addView(label("IA: " + provider.name + " • " + provider.model,
-                12, accent(), true));
+        String engineLabel = localMode
+                ? "IA local: " + localModel.name
+                : "IA online: " + provider.name + " • " + provider.model;
+        form.addView(label(engineLabel, 12, accent(), true));
         space(form, 7);
         form.addView(title);
         space(form, 7);
@@ -1156,7 +1178,11 @@ public final class MainActivity extends Activity {
         space(form, 7);
         form.addView(steps);
         space(form, 7);
-        form.addView(label("A tarefa salva progresso por etapa. O prazo é um limite máximo, não uma promessa de execução contínua.",
+        form.addView(label(localMode
+                ? (searchKey.isEmpty()
+                    ? "O agente usará o GGUF local e poderá trabalhar sem internet. Navegação e pesquisa web ficam indisponíveis sem chave Brave e conexão."
+                    : "O agente usa o GGUF local e pode pesquisar na web pela Brave quando houver rede.")
+                : "O agente usa o provedor online e pesquisa na web a cada etapa. O prazo não garante execução contínua.",
                 11, muted(), false));
 
         AlertDialog dialog = new AlertDialog.Builder(this)
@@ -1181,14 +1207,16 @@ public final class MainActivity extends Activity {
                     task.objective = taskObjective.length() > 3000
                             ? taskObjective.substring(0, 3000) : taskObjective;
                     task.currentQuery = task.objective;
-                    task.providerId = provider.id;
+                    task.providerId = localMode ? "local" : provider.id;
+                    task.modelUri = localMode ? localModel.uri : "";
+                    task.requiresNetwork = !localMode || !searchKey.isEmpty();
                     task.createdAt = System.currentTimeMillis();
                     task.deadlineAt = task.createdAt
                             + TimeUnit.HOURS.toMillis(durationHours);
                     task.intervalMinutes = intervalMinutes;
                     task.maxSteps = maxSteps;
                     task.status = "RUNNING";
-                    task.log("Tarefa criada. Pesquisa será executada por etapas.");
+                    task.log("Tarefa criada com " + engineLabel + ".");
                     AgentTaskStore.save(this, task);
                     AgentTaskStore.enqueue(this, task, 0, true);
                     dialog.dismiss();
@@ -1197,6 +1225,7 @@ public final class MainActivity extends Activity {
                 }));
         dialog.show();
     }
+
 
     private int parseBounded(String value, int fallback, int min, int max) {
         try {
@@ -1223,7 +1252,13 @@ public final class MainActivity extends Activity {
             renderTab("agents");
             return;
         }
-        if (SecureStore.get(this, "brave_search_key").isEmpty()
+        if ("local".equals(task.providerId)) {
+            if (task.modelUri == null || task.modelUri.isEmpty()) {
+                toast("Este agente não tem um modelo GGUF associado. Crie uma nova tarefa local.");
+                return;
+            }
+            task.requiresNetwork = !SecureStore.get(this, "brave_search_key").isEmpty();
+        } else if (SecureStore.get(this, "brave_search_key").isEmpty()
                 || SecureStore.get(this, "ai_key_" + task.providerId).isEmpty()) {
             toast("Configure novamente as chaves de pesquisa e do provedor.");
             return;
@@ -1803,8 +1838,12 @@ public final class MainActivity extends Activity {
 
         outer.addView(bar);
         AiProvider activeProvider = findAiProvider(activeAiProviderId);
+        ModelFile selectedLocal = selectedModel();
         String noteText = activeProvider == null
-                ? "Modo local: o carregador GGUF ainda não está conectado."
+                ? (selectedLocal == null ? "Modo local: selecione um modelo GGUF na aba Modelos."
+                    : (LlamaInference.isLoaded(selectedLocal.uri)
+                        ? "Modo local ativo • " + LlamaInference.status()
+                        : "Modo local • o GGUF será carregado no primeiro envio."))
                 : "Modo online: o texto enviado será transmitido a " + activeProvider.name + ".";
         if (webSearchInChat) noteText += " Pesquisa web ativa: fontes e trechos serão enviados à IA.";
         TextView note = label(noteText, 10, muted(), false);
@@ -2014,6 +2053,17 @@ public final class MainActivity extends Activity {
             return;
         }
 
+        final ModelFile localModel = selectedModel();
+        if (localModel == null) {
+            toast("Selecione ou importe um modelo GGUF na aba Modelos.");
+            renderTab("models");
+            return;
+        }
+        if (!pendingAttachmentUri.isEmpty() && !isTextLikeAttachment(pendingAttachmentName)) {
+            toast("A IA local desta versão lê arquivos de texto e código. PDF, imagem e áudio ainda não são interpretados.");
+            return;
+        }
+
         Message user = new Message();
         user.role = "user";
         user.text = value.isEmpty() ? "Anexo enviado." : value;
@@ -2022,27 +2072,144 @@ public final class MainActivity extends Activity {
         chat.messages.add(user);
 
         if (chat.messages.size() == 1 && "Nova conversa".equals(chat.title)) {
-            String title = user.text.replace('\n', ' ').trim();
+            String title = user.text.replace('\\n', ' ').trim();
             chat.title = title.length() > 36
                     ? title.substring(0, 33) + "..." : title;
         }
 
-        Message notice = new Message();
-        notice.role = "notice";
-        notice.text = "Sua mensagem foi salva no histórico local. O motor llama.cpp ainda não carrega o GGUF nem gera respostas nesta versão.";
-        if (!pendingAttachmentName.isEmpty()) {
-            notice.text += " O anexo foi registrado, mas seu conteúdo ainda não é interpretado.";
+        ArrayList<Message> localHistory = new ArrayList<>();
+        for (Message old : chat.messages) {
+            if ("user".equals(old.role) || "assistant".equals(old.role)) {
+                localHistory.add(old);
+            }
         }
-        chat.messages.add(notice);
+        if (localHistory.size() > 8) {
+            localHistory = new ArrayList<>(localHistory.subList(
+                    localHistory.size() - 8, localHistory.size()));
+        }
+        ArrayList<String> localRoles = new ArrayList<>();
+        ArrayList<String> localContents = new ArrayList<>();
+        for (Message old : localHistory) {
+            localRoles.add(old.role);
+            String messageText = old.text == null ? "" : old.text;
+            if (messageText.length() > 6000) {
+                messageText = messageText.substring(0, 6000)
+                        + "\\n[Conteúdo anterior reduzido pelo Nexus]";
+            }
+            localContents.add(messageText);
+        }
 
+        final String attachmentUri = user.attachmentUri;
+        final String attachmentName = user.attachmentName;
+        final String modelUri = localModel.uri;
+        final String requestChatId = chat.id;
+        final String[] requestRoles = localRoles.toArray(new String[0]);
+        final String[] requestContents = localContents.toArray(new String[0]);
+
+        Message pending = new Message();
+        pending.role = "assistant";
+        pending.text = LlamaInference.isLoaded(modelUri)
+                ? "Gerando resposta local..."
+                : "Carregando o GGUF e preparando a IA local...";
+        chat.messages.add(pending);
+        isSending = true;
+        draftText = "";
         pendingAttachmentName = "";
         pendingAttachmentUri = "";
-        draftText = "";
         webSearchInChat = false;
         saveData();
         hideKeyboard();
         renderChat();
+
+        networkExecutor.execute(() -> {
+            try {
+                String[] contentsForInference = requestContents.clone();
+                if (!attachmentUri.isEmpty()) {
+                    String fileText = readLocalTextAttachment(attachmentUri, attachmentName);
+                    if (fileText.isEmpty()) {
+                        throw new IllegalArgumentException(
+                                "O arquivo não contém texto compatível ou está vazio.");
+                    }
+                    int last = contentsForInference.length - 1;
+                    contentsForInference[last] += "\\n\\n[Conteúdo do arquivo anexado: "
+                            + attachmentName + "]\\n" + fileText;
+                }
+
+                String answer = LlamaInference.generate(
+                        getApplicationContext(),
+                        modelUri,
+                        requestRoles,
+                        contentsForInference,
+                        "Você é Nexus, um assistente de IA útil, claro e cuidadoso. Responda em português do Brasil, priorize programação quando o usuário pedir código, explique limitações e nunca invente resultados. Use o contexto da conversa sem repetir mensagens antigas desnecessariamente.",
+                        LlamaInference.DEFAULT_MAX_TOKENS);
+                runOnUiThread(() -> {
+                    if (isFinishing()) return;
+                    isSending = false;
+                    pending.text = answer;
+                    saveData();
+                    if (requestChatId.equals(activeChatId) && isChatVisible()) {
+                        renderChat();
+                    } else {
+                        toast("Resposta local concluída e salva no histórico.");
+                    }
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    if (isFinishing()) return;
+                    isSending = false;
+                    pending.role = "notice";
+                    pending.text = "Falha na IA local: " + safeError(error);
+                    saveData();
+                    if (requestChatId.equals(activeChatId) && isChatVisible()) {
+                        renderChat();
+                    } else {
+                        toast("A inferência local falhou. Veja o histórico da conversa.");
+                    }
+                });
+            }
+        });
     }
+
+    private boolean isTextLikeAttachment(String name) {
+        if (name == null) return false;
+        String lower = name.toLowerCase(Locale.ROOT);
+        String[] extensions = {
+                ".txt", ".md", ".markdown", ".java", ".kt", ".kts", ".c", ".h",
+                ".cpp", ".hpp", ".py", ".js", ".ts", ".tsx", ".jsx", ".json",
+                ".xml", ".html", ".css", ".csv", ".yaml", ".yml", ".toml",
+                ".gradle", ".properties", ".sh", ".log", ".sql", ".ini"
+        };
+        for (String extension : extensions) {
+            if (lower.endsWith(extension)) return true;
+        }
+        return false;
+    }
+
+    private String readLocalTextAttachment(String uriValue, String name) throws Exception {
+        Uri uri = Uri.parse(uriValue);
+        String mime = getContentResolver().getType(uri);
+        if (!isTextLikeAttachment(name)
+                && (mime == null || !mime.startsWith("text/"))) {
+            return "";
+        }
+        try (InputStream input = getContentResolver().openInputStream(uri);
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            if (input == null) throw new java.io.IOException("Não foi possível abrir o anexo.");
+            byte[] buffer = new byte[4096];
+            int total = 0;
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                total += count;
+                if (total > 48 * 1024) {
+                    throw new IllegalArgumentException(
+                            "O anexo de texto ultrapassa 48 KB. Divida o arquivo e envie uma parte menor.");
+                }
+                output.write(buffer, 0, count);
+            }
+            return output.toString(StandardCharsets.UTF_8.name());
+        }
+    }
+
 
 
     private void showModelPicker() {
