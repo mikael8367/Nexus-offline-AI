@@ -279,7 +279,7 @@ Java_com_mikael_nexusofflineai_LlamaInference_nativeLoadModel(
         return nullptr;
     }
 
-    g_context_size = context_size;
+    g_context_size = static_cast<int>(llama_n_ctx(g_context));
     g_thread_count = threads;
     return to_java_string(env, model_info_locked());
 }
