@@ -123,9 +123,7 @@ public final class MainActivity extends Activity {
         root.addView(bottomNavigation(), new LinearLayout.LayoutParams(-1, dp(70)));
         setContentView(root);
         updateSystemBars();
-        page.setAlpha(0f);
-        page.setTranslationY(dp(7));
-        page.animate().alpha(1f).translationY(0f).setDuration(180).start();
+        animateIn(page, 0);
     }
 
     private LinearLayout bottomNavigation() {
@@ -258,6 +256,7 @@ public final class MainActivity extends Activity {
         space(item, 3);
         item.addView(label("Iniciar conversa", 11, muted(), false));
         item.setOnClickListener(v -> newChatWithPrompt(prompt));
+        animateIn(item, 35);
         return item;
     }
 
@@ -310,7 +309,9 @@ public final class MainActivity extends Activity {
             }
             if (!searchQuery.isEmpty()
                     && !text.toString().contains(searchQuery)) continue;
-            historyRows.addView(conversationRow(chat));
+            View row = conversationRow(chat);
+            animateIn(row, Math.min(found, 8) * 32L);
+            historyRows.addView(row);
             space(historyRows, 9);
             found++;
         }
@@ -351,6 +352,15 @@ public final class MainActivity extends Activity {
             return true;
         });
         more.setOnClickListener(v -> showConversationMenu(chat));
+        row.setOnTouchListener((view, event) -> {
+            if (event.getAction() == android.view.MotionEvent.ACTION_DOWN) {
+                view.animate().scaleX(0.985f).scaleY(0.985f).setDuration(80).start();
+            } else if (event.getAction() == android.view.MotionEvent.ACTION_UP
+                    || event.getAction() == android.view.MotionEvent.ACTION_CANCEL) {
+                view.animate().scaleX(1f).scaleY(1f).setDuration(130).start();
+            }
+            return false;
+        });
         return row;
     }
 
@@ -429,6 +439,7 @@ public final class MainActivity extends Activity {
             TextView more = label("⋯", 22, muted(), true);
             more.setGravity(Gravity.CENTER);
             item.addView(more, new LinearLayout.LayoutParams(dp(36), dp(40)));
+            animateIn(item, Math.min(modelRows.getChildCount(), 8) * 30L);
             item.setOnClickListener(v -> {
                 selectedModelUri = model.uri;
                 saveData();
@@ -591,6 +602,7 @@ public final class MainActivity extends Activity {
         top.addView(more, new LinearLayout.LayoutParams(dp(40), dp(42)));
         more.setOnClickListener(v -> showConversationMenu(chat));
         root.addView(top);
+        animateIn(top, 0);
 
         ScrollView messagesScroll = new ScrollView(this);
         messagesScroll.setFillViewport(true);
@@ -609,17 +621,24 @@ public final class MainActivity extends Activity {
             space(welcome, 6);
             welcome.addView(label("Escolha um modelo ou importe um GGUF para preparar sua biblioteca.",
                     13, muted(), false));
+            animateIn(welcome, 60);
             messages.addView(welcome);
         } else {
+            int messageIndex = 0;
             for (Message message : chat.messages) {
-                messages.addView(messageView(message));
+                View bubble = messageView(message);
+                animateIn(bubble, Math.min(messageIndex, 6) * 28L);
+                messages.addView(bubble);
                 space(messages, 12);
+                messageIndex++;
             }
         }
 
         messagesScroll.addView(messages);
         root.addView(messagesScroll, new LinearLayout.LayoutParams(-1, 0, 1f));
-        root.addView(composer());
+        View composerView = composer();
+        root.addView(composerView);
+        animateIn(composerView, 45);
         setContentView(root);
         updateSystemBars();
         messagesScroll.post(() -> messagesScroll.fullScroll(View.FOCUS_DOWN));
@@ -642,6 +661,15 @@ public final class MainActivity extends Activity {
             bubble.addView(label("📎  " + message.attachmentName, 12, accent(), true));
         }
         wrapper.addView(bubble);
+        bubble.setOnTouchListener((view, event) -> {
+            if (event.getAction() == android.view.MotionEvent.ACTION_DOWN) {
+                view.animate().scaleX(0.99f).scaleY(0.99f).setDuration(70).start();
+            } else if (event.getAction() == android.view.MotionEvent.ACTION_UP
+                    || event.getAction() == android.view.MotionEvent.ACTION_CANCEL) {
+                view.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
+            }
+            return false;
+        });
 
         if ("assistant".equals(message.role)) {
             LinearLayout actions = horizontal();
@@ -1098,6 +1126,19 @@ public final class MainActivity extends Activity {
         TextView view = label(value, 10, accent(), true);
         view.setLetterSpacing(0.08f);
         return view;
+    }
+
+    private void animateIn(View view, long delayMs) {
+        if (view == null) return;
+        view.setAlpha(0f);
+        view.setTranslationY(dp(12));
+        view.setScaleX(0.985f);
+        view.setScaleY(0.985f);
+        view.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
+                .setStartDelay(delayMs)
+                .setDuration(240)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                .start();
     }
 
     private TextView actionButton(String value, boolean primary, Runnable action) {
