@@ -822,7 +822,7 @@ public final class MainActivity extends Activity {
         LinearLayout privacy = card();
         privacy.addView(label("Armazenamento local", 14, fg(), true));
         space(privacy, 5);
-        privacy.addView(label("O histórico e a lista de modelos ficam nas preferências locais do app. Os anexos são escolhidos pelo seletor do Android; esta versão não os envia a servidores.",
+        privacy.addView(label("Histórico e biblioteca ficam neste aparelho. As chaves de API e o token GitHub são criptografados com Android Keystore. Ao selecionar um provedor online, o texto da conversa é enviado a esse serviço; anexos não são enviados nesta versão.",
                 12, muted(), false));
         body.addView(privacy);
 
@@ -840,7 +840,7 @@ public final class MainActivity extends Activity {
         about.addView(label("Versão " + BuildConfig.VERSION_NAME
                 + " • Android nativo • Java + C++", 12, muted(), false));
         space(about, 7);
-        about.addView(label("A interface está pronta para evoluir. O carregador GGUF e a geração de texto ainda não estão disponíveis.",
+        about.addView(label("Provedores online OpenAI-compatible e integração GitHub somente leitura já estão preparados. A execução local GGUF ainda depende da integração completa do motor llama.cpp.",
                 12, muted(), false));
         body.addView(about);
 
