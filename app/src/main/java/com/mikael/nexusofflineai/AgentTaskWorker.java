@@ -197,7 +197,7 @@ public final class AgentTaskWorker extends Worker {
                     JSONObject pending = new JSONObject();
                     pending.put("method", method);
                     pending.put("path", path);
-                    pending.put("body", body == null ? new JSONObject() : body);
+                    pending.put("body", body == null ? JSONObject.NULL : body);
                     pending.put("summary", githubAction.optString("summary",
                             method + " " + path));
                     task.pendingGithubAction = pending.toString();
