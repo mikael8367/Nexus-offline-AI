@@ -61,6 +61,7 @@ public final class MainActivity extends Activity {
     private String selectedModelUri = "";
     private String searchQuery = "";
     private String pendingAttachmentName = "";
+    private String draftText = "";
     private String pendingAttachmentUri = "";
     private boolean darkMode = true;
     private EditText composeInput;
@@ -98,6 +99,7 @@ public final class MainActivity extends Activity {
     private void renderTab(String tab) {
         activeTab = tab;
         composeInput = null;
+        draftText = "";
         pendingAttachmentName = "";
         pendingAttachmentUri = "";
 
@@ -671,6 +673,7 @@ public final class MainActivity extends Activity {
             TextView remove = label("×", 20, muted(), true);
             attachment.addView(remove);
             remove.setOnClickListener(v -> {
+                draftText = composeInput == null ? draftText : composeInput.getText().toString();
                 pendingAttachmentName = "";
                 pendingAttachmentUri = "";
                 renderChat();
@@ -699,6 +702,11 @@ public final class MainActivity extends Activity {
         composeInput.setMaxLines(4);
         composeInput.setPadding(dp(5), dp(7), dp(5), dp(7));
         composeInput.setBackgroundColor(0x00000000);
+        if (!draftText.isEmpty()) {
+            composeInput.setText(draftText);
+            composeInput.setSelection(composeInput.getText().length());
+            draftText = "";
+        }
         bar.addView(composeInput, new LinearLayout.LayoutParams(0, -2, 1f));
 
         TextView dictate = label("◉", 19, muted(), true);
@@ -754,12 +762,14 @@ public final class MainActivity extends Activity {
 
         pendingAttachmentName = "";
         pendingAttachmentUri = "";
+        draftText = "";
         saveData();
         hideKeyboard();
         renderChat();
     }
 
     private void showModelPicker() {
+        if (composeInput != null) draftText = composeInput.getText().toString();
         if (models.isEmpty()) {
             new AlertDialog.Builder(this)
                     .setTitle("Nenhum modelo disponível")
@@ -804,6 +814,7 @@ public final class MainActivity extends Activity {
     }
 
     private void openAttachmentPicker() {
+        if (composeInput != null) draftText = composeInput.getText().toString();
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("*/*");
@@ -904,6 +915,7 @@ public final class MainActivity extends Activity {
     // Conversation and model menus
 
     private void showConversationMenu(Conversation chat) {
+        if (composeInput != null) draftText = composeInput.getText().toString();
         String[] options = {"Renomear", "Excluir"};
         new AlertDialog.Builder(this).setTitle(chat.title).setItems(options,
                 (dialog, which) -> {
@@ -1164,7 +1176,7 @@ public final class MainActivity extends Activity {
         window.setStatusBarColor(bg());
         window.setNavigationBarColor(navColor());
         window.getDecorView().setSystemUiVisibility(
-                darkMode ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+                darkMode ? 0 : (View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR));
     }
 
     private void hideKeyboard() {
