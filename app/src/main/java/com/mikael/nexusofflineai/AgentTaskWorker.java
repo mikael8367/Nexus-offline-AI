@@ -88,6 +88,8 @@ public final class AgentTaskWorker extends Worker {
                     searchKey, 6);
             String githubToken = SecureStore.get(context, "github_token");
             String prompt = buildPrompt(task, searchResults, githubToken);
+            // The previous result is now included in the prompt; retain only newly produced tool output.
+            task.lastGithubResult = "";
 
             String answer;
             String nextGeminiId = "";
@@ -170,7 +172,7 @@ public final class AgentTaskWorker extends Worker {
                             githubToken, method, path, null);
                     task.log("Consulta GitHub concluída: " + path);
                 } else if ("POST".equals(method) || "PATCH".equals(method)
-                        || "PUT".equals(method)) {
+                        || "PUT".equals(method) || "DELETE".equals(method)) {
                     JSONObject pending = new JSONObject();
                     pending.put("method", method);
                     pending.put("path", path);
@@ -202,7 +204,6 @@ public final class AgentTaskWorker extends Worker {
         } else {
             task.currentQuery = task.objective;
         }
-        task.lastGithubResult = "";
     }
 
     private String buildPrompt(AgentTaskStore.Task task, JSONArray sources,
