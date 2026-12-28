@@ -16,7 +16,7 @@ import java.io.IOException;
 public final class LlamaInference {
     public static final int DEFAULT_CONTEXT_SIZE = 1024;
     public static final int DEFAULT_THREADS = 3;
-    public static final int DEFAULT_MAX_TOKENS = 256;
+    public static final int DEFAULT_MAX_TOKENS = 192;
 
     private static final boolean LIBRARY_AVAILABLE;
     private static ParcelFileDescriptor loadedDescriptor;
