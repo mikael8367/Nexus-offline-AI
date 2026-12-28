@@ -78,6 +78,73 @@ final class AiProviderClient {
     }
 
 
+
+    static String claudeChat(String endpoint, String model, String apiKey,
+                              JSONArray messages) throws Exception {
+        if (!"https://api.anthropic.com/v1/messages".equals(endpoint)) {
+            throw new IllegalArgumentException("Endpoint da API Claude inválido.");
+        }
+        if (model == null || model.trim().isEmpty()) {
+            throw new IllegalArgumentException("Informe o ID do modelo Claude.");
+        }
+        if (apiKey == null || apiKey.trim().isEmpty()) {
+            throw new IllegalArgumentException("Configure a chave Claude.");
+        }
+
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(endpoint).openConnection();
+            connection.setRequestMethod("POST");
+            connection.setConnectTimeout(20000);
+            connection.setReadTimeout(90000);
+            connection.setDoOutput(true);
+            connection.setUseCaches(false);
+            connection.setRequestProperty("Accept", "application/json");
+            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            connection.setRequestProperty("x-api-key", apiKey);
+            connection.setRequestProperty("anthropic-version", "2026-10-21");
+            connection.setRequestProperty("User-Agent", "Nexus-Offline-AI/0.2.0");
+
+            JSONObject payload = new JSONObject();
+            payload.put("model", model.trim());
+            payload.put("max_tokens", 2048);
+            payload.put("messages", messages);
+
+            byte[] body = payload.toString().getBytes(StandardCharsets.UTF_8);
+            connection.setFixedLengthStreamingMode(body.length);
+            try (OutputStream output = connection.getOutputStream()) {
+                output.write(body);
+                output.flush();
+            }
+
+            int status = connection.getResponseCode();
+            InputStream stream = status >= 200 && status < 300
+                    ? connection.getInputStream() : connection.getErrorStream();
+            String responseText = readLimited(stream, 1024 * 1024);
+            if (status < 200 || status >= 300) {
+                throw new IllegalStateException(readApiError(responseText, status));
+            }
+
+            JSONObject response = new JSONObject(responseText);
+            JSONArray content = response.optJSONArray("content");
+            if (content == null) throw new JSONException("Resposta Claude sem conteúdo.");
+            StringBuilder answer = new StringBuilder();
+            for (int i = 0; i < content.length(); i++) {
+                JSONObject part = content.optJSONObject(i);
+                if (part != null && "text".equals(part.optString("type"))) {
+                    if (answer.length() > 0) answer.append("\\n");
+                    answer.append(part.optString("text", ""));
+                }
+            }
+            if (answer.length() == 0) {
+                throw new JSONException("A API Claude não retornou texto.");
+            }
+            return answer.toString();
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
     static GeminiResult geminiChat(String endpoint, String model, String apiKey,
                                    String prompt, String previousInteractionId) throws Exception {
         if (!"https://generativelanguage.googleapis.com/v1beta/interactions".equals(endpoint)) {
