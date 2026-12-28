@@ -418,7 +418,7 @@ public final class MainActivity extends Activity {
         LinearLayout tip = card();
         tip.addView(label("Sobre os arquivos GGUF", 14, fg(), true));
         space(tip, 6);
-        tip.addView(label("O arquivo é escolhido pelo seletor do Android e registrado localmente. Nesta versão, ele ainda não é carregado nem executado.",
+        tip.addView(label("O arquivo permanece no local escolhido pelo Android; o Nexus salva uma referência persistente e o nome que você definir. Nesta versão, o modelo ainda não é carregado nem executado.",
                 13, muted(), false));
         body.addView(tip);
 
@@ -451,7 +451,7 @@ public final class MainActivity extends Activity {
             space(details, 4);
             details.addView(label(model.uri.equals(selectedModelUri)
                     ? "Selecionado • ainda não carregado"
-                    : "GGUF • armazenado localmente",
+                    : "GGUF • referência salva neste aparelho",
                     11, model.uri.equals(selectedModelUri) ? accent() : muted(), false));
             item.addView(details, new LinearLayout.LayoutParams(0, -2, 1f));
 
@@ -573,6 +573,14 @@ public final class MainActivity extends Activity {
     }
 
     private void configureProvider(String type, AiProvider existing) {
+        if (existing == null && !"custom".equals(type)) {
+            for (AiProvider configured : aiProviders) {
+                if (configured.type.equals(type)) {
+                    existing = configured;
+                    break;
+                }
+            }
+        }
         String id = existing == null ? UUID.randomUUID().toString() : existing.id;
         String name = existing == null ? "" : existing.name;
         String endpoint = existing == null ? "" : existing.endpoint;
