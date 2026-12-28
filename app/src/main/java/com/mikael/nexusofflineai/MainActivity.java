@@ -835,6 +835,175 @@ public final class MainActivity extends Activity {
         return page;
     }
 
+
+    private LinearLayout githubCard() {
+        LinearLayout box = card();
+        if (githubUsername.isEmpty()) {
+            box.addView(label("GitHub não conectado", 15, fg(), true));
+            space(box, 5);
+            box.addView(label("Conecte uma conta para consultar seus repositórios. A integração atual é somente leitura: não cria, altera nem exclui arquivos.",
+                    12, muted(), false));
+            space(box, 11);
+            box.addView(actionButton("Conectar GitHub", true, this::showGithubConnectDialog));
+            return box;
+        }
+
+        box.addView(label("Conectado como @" + githubUsername, 15, accent(), true));
+        space(box, 5);
+        box.addView(label("Repositórios recentes • somente leitura",
+                12, muted(), false));
+        space(box, 9);
+        if (githubRepos.isEmpty()) {
+            box.addView(label("Nenhum repositório retornado pela API.", 12, muted(), false));
+        } else {
+            int count = Math.min(8, githubRepos.size());
+            for (int i = 0; i < count; i++) {
+                GitHubRepo repo = githubRepos.get(i);
+                TextView item = label("▣  " + repo.fullName
+                        + (repo.privateRepo ? "  • privado" : "  • público"),
+                        12, fg(), false);
+                item.setPadding(0, dp(6), 0, dp(6));
+                item.setOnClickListener(v -> {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(repo.htmlUrl)));
+                    } catch (Exception error) {
+                        toast("Não foi possível abrir o repositório.");
+                    }
+                });
+                box.addView(item);
+            }
+        }
+        space(box, 10);
+        LinearLayout actions = horizontal();
+        actions.addView(actionButton("Atualizar", true, this::refreshGitHub),
+                new LinearLayout.LayoutParams(0, -2, 1f));
+        horizontalSpace(actions, 8);
+        actions.addView(actionButton("Desconectar", false, this::disconnectGitHub),
+                new LinearLayout.LayoutParams(0, -2, 1f));
+        box.addView(actions);
+        return box;
+    }
+
+    private void showGithubConnectDialog() {
+        LinearLayout form = vertical();
+        form.setPadding(dp(4), dp(5), dp(4), dp(5));
+        form.addView(label("Use um fine-grained personal access token. Para esta tela, conceda apenas Metadata: Read-only para listar repositórios. Não cole o token em conversas ou no GitHub.", 12, muted(), false));
+        space(form, 10);
+        EditText tokenInput = formField("Token pessoal do GitHub", "");
+        tokenInput.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        form.addView(tokenInput);
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Conectar GitHub")
+                .setView(form)
+                .setNeutralButton("Criar token", (d, w) -> {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW,
+                                Uri.parse("https://github.com/settings/personal-access-tokens/new")));
+                    } catch (Exception error) {
+                        toast("Não foi possível abrir o GitHub.");
+                    }
+                })
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Verificar e conectar", null)
+                .create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(v -> {
+                    String token = tokenInput.getText().toString().trim();
+                    if (token.isEmpty()) {
+                        toast("Informe o token criado no GitHub.");
+                        return;
+                    }
+                    dialog.dismiss();
+                    verifyGithubToken(token);
+                }));
+        dialog.show();
+    }
+
+    private void verifyGithubToken(String token) {
+        toast("Verificando conta GitHub...");
+        networkExecutor.execute(() -> {
+            try {
+                JSONObject account = GitHubClient.loadAccount(token);
+                SecureStore.put(this, "github_token", token);
+                runOnUiThread(() -> {
+                    if (isFinishing()) return;
+                    updateGithubAccount(account);
+                    saveData();
+                    renderTab("settings");
+                    toast("GitHub conectado: @" + githubUsername);
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    if (!isFinishing()) toast("Não foi possível conectar: " + safeError(error));
+                });
+            }
+        });
+    }
+
+    private void refreshGitHub() {
+        String token = SecureStore.get(this, "github_token");
+        if (token.isEmpty()) {
+            githubUsername = "";
+            githubRepos.clear();
+            saveData();
+            renderTab("settings");
+            toast("Conecte novamente sua conta GitHub.");
+            return;
+        }
+        toast("Atualizando repositórios...");
+        networkExecutor.execute(() -> {
+            try {
+                JSONObject account = GitHubClient.loadAccount(token);
+                runOnUiThread(() -> {
+                    if (isFinishing()) return;
+                    updateGithubAccount(account);
+                    saveData();
+                    renderTab("settings");
+                    toast("Repositórios atualizados.");
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    if (!isFinishing()) toast("Falha ao atualizar: " + safeError(error));
+                });
+            }
+        });
+    }
+
+    private void updateGithubAccount(JSONObject account) {
+        githubUsername = account.optString("login", "");
+        githubRepos.clear();
+        JSONArray array = account.optJSONArray("repositories");
+        if (array != null) {
+            for (int i = 0; i < array.length(); i++) {
+                JSONObject item = array.optJSONObject(i);
+                if (item == null) continue;
+                GitHubRepo repo = new GitHubRepo();
+                repo.fullName = item.optString("full_name", "");
+                repo.htmlUrl = item.optString("html_url", "");
+                repo.privateRepo = item.optBoolean("private", false);
+                if (!repo.fullName.isEmpty() && repo.htmlUrl.startsWith("https://")) {
+                    githubRepos.add(repo);
+                }
+            }
+        }
+    }
+
+    private void disconnectGitHub() {
+        new AlertDialog.Builder(this)
+                .setTitle("Desconectar GitHub?")
+                .setMessage("O token criptografado e a lista local de repositórios serão removidos deste aparelho. Nada será alterado no GitHub.")
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Desconectar", (d, w) -> {
+                    SecureStore.remove(this, "github_token");
+                    githubUsername = "";
+                    githubRepos.clear();
+                    saveData();
+                    renderTab("settings");
+                }).show();
+    }
+
     // Chat
 
     private void newChat() {
@@ -1185,30 +1354,12 @@ public final class MainActivity extends Activity {
         keepReadPermission(uri, data);
 
         if (requestCode == REQUEST_GGUF) {
-            String name = displayName(uri);
-            if (!name.toLowerCase(Locale.ROOT).endsWith(".gguf")) {
+            String fileName = displayName(uri);
+            if (!fileName.toLowerCase(Locale.ROOT).endsWith(".gguf")) {
                 toast("Selecione um arquivo com extensão .gguf.");
                 return;
             }
-            boolean exists = false;
-            for (ModelFile model : models) {
-                if (model.uri.equals(uri.toString())) exists = true;
-            }
-            if (!exists) {
-                ModelFile model = new ModelFile();
-                model.name = name;
-                model.uri = uri.toString();
-                models.add(model);
-            }
-            selectedModelUri = uri.toString();
-            saveData();
-            if (isChatVisible()) renderChat();
-            else renderTab("models");
-            new AlertDialog.Builder(this)
-                    .setTitle("Arquivo registrado")
-                    .setMessage("O arquivo foi adicionado à biblioteca. O carregador GGUF ainda não está conectado, então o modelo não pode ser executado nesta versão.")
-                    .setPositiveButton("Entendi", null)
-                    .show();
+            showModelNameDialog(uri, fileName);
         } else if (requestCode == REQUEST_ATTACHMENT) {
             pendingAttachmentUri = uri.toString();
             pendingAttachmentName = displayName(uri);
@@ -1238,6 +1389,56 @@ public final class MainActivity extends Activity {
     }
 
     // Conversation and model menus
+
+    private void showModelNameDialog(Uri uri, String fileName) {
+        ModelFile existing = findModel(uri.toString());
+        String suggested = existing == null ? fileName : existing.name;
+        if (existing == null && suggested.toLowerCase(Locale.ROOT).endsWith(".gguf")) {
+            suggested = suggested.substring(0, suggested.length() - 5);
+        }
+        EditText input = formField("Nome que aparecerá na biblioteca", suggested);
+        input.setSingleLine(true);
+        input.setFilters(new android.text.InputFilter[]{
+                new android.text.InputFilter.LengthFilter(60)
+        });
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(existing == null ? "Nomear modelo GGUF" : "Renomear modelo")
+                .setMessage("Escolha um nome fácil de identificar. O arquivo original não será renomeado.")
+                .setView(input)
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Salvar modelo", null)
+                .create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(v -> {
+                    String customName = input.getText().toString().trim();
+                    if (customName.isEmpty()) {
+                        toast("Digite um nome para o modelo.");
+                        return;
+                    }
+                    ModelFile model = findModel(uri.toString());
+                    if (model == null) {
+                        model = new ModelFile();
+                        model.uri = uri.toString();
+                        models.add(model);
+                    }
+                    model.name = customName;
+                    selectedModelUri = model.uri;
+                    saveData();
+                    dialog.dismiss();
+                    if (isChatVisible()) renderChat();
+                    else renderTab("models");
+                    toast("Modelo adicionado à biblioteca com o nome " + customName + ".");
+                }));
+        dialog.show();
+    }
+
+    private ModelFile findModel(String uri) {
+        for (ModelFile model : models) {
+            if (model.uri.equals(uri)) return model;
+        }
+        return null;
+    }
 
     private void showConversationMenu(Conversation chat) {
         if (composeInput != null) draftText = composeInput.getText().toString();
@@ -1280,13 +1481,16 @@ public final class MainActivity extends Activity {
     }
 
     private void showModelMenu(ModelFile model) {
-        String[] options = {"Selecionar", "Remover da biblioteca"};
+        String[] options = {"Usar na conversa", "Renomear", "Remover da biblioteca"};
         new AlertDialog.Builder(this).setTitle(model.name).setItems(options,
                 (dialog, which) -> {
                     if (which == 0) {
                         selectedModelUri = model.uri;
+                        activeAiProviderId = "local";
                         saveData();
                         renderTab("models");
+                    } else if (which == 1) {
+                        showModelNameDialog(Uri.parse(model.uri), model.name + ".gguf");
                     } else {
                         new AlertDialog.Builder(this)
                                 .setTitle("Remover da biblioteca?")
