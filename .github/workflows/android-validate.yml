@@ -1,0 +1,54 @@
+name: Validate Android Sources (No APK)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Compile Java and native sources only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.9'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK, NDK and CMake
+        run: |
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;27.2.12479018" \
+            "cmake;3.22.1"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Compile Java sources
+        run: gradle --no-daemon --stacktrace :app:compileDebugJavaWithJavac
+
+      - name: Compile Android native sources
+        run: gradle --no-daemon --stacktrace :app:externalNativeBuildDebug
+
+      - name: Report validation scope
+        run: |
+          echo "Java compilation and native CMake build tasks completed."
+          echo "This workflow does not run assembleDebug and does not package an APK."
