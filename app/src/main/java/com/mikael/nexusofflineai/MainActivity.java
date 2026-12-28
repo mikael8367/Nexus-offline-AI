@@ -1057,8 +1057,12 @@ public final class MainActivity extends Activity {
         titleBox.addView(label(chat.title, 14, fg(), true));
         space(titleBox, 3);
         ModelFile selected = selectedModel();
-        TextView picker = label(selected == null ? "Escolher modelo  ▾"
-                : selected.name + "  ▾", 11, muted(), false);
+        AiProvider activeProvider = findAiProvider(activeAiProviderId);
+        String selectionLabel = activeProvider != null
+                ? activeProvider.name + " • " + activeProvider.model
+                : (selected == null ? "IA local • escolher modelo"
+                : "Local • " + selected.name);
+        TextView picker = label(selectionLabel + "  ▾", 11, muted(), false);
         titleBox.addView(picker);
         picker.setOnClickListener(v -> showModelPicker());
         top.addView(titleBox, new LinearLayout.LayoutParams(0, -2, 1f));
@@ -1217,8 +1221,11 @@ public final class MainActivity extends Activity {
         send.setOnClickListener(v -> sendMessage());
 
         outer.addView(bar);
-        TextView note = label("O motor GGUF ainda não está conectado; esta versão não gera respostas de IA.",
-                10, muted(), false);
+        AiProvider activeProvider = findAiProvider(activeAiProviderId);
+        String noteText = activeProvider == null
+                ? "Modo local: o carregador GGUF ainda não está conectado."
+                : "Modo online: o texto enviado será transmitido a " + activeProvider.name + ".";
+        TextView note = label(noteText, 10, muted(), false);
         note.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams noteParams = new LinearLayout.LayoutParams(-1, -2);
         noteParams.topMargin = dp(5);
@@ -1226,12 +1233,104 @@ public final class MainActivity extends Activity {
         return outer;
     }
 
+
     private void sendMessage() {
-        if (composeInput == null) return;
+        if (composeInput == null || isSending) return;
         String value = composeInput.getText().toString().trim();
         if (value.isEmpty() && pendingAttachmentName.isEmpty()) return;
         Conversation chat = activeConversation();
         if (chat == null) return;
+
+        AiProvider provider = findAiProvider(activeAiProviderId);
+        if (!"local".equals(activeAiProviderId) && provider == null) {
+            activeAiProviderId = "local";
+            saveData();
+            toast("O provedor selecionado não existe mais. Voltando ao modo local.");
+            renderChat();
+            return;
+        }
+        if (provider != null) {
+            if (!pendingAttachmentName.isEmpty()) {
+                toast("O envio de arquivos para APIs online ainda não está implementado. Envie somente texto.");
+                return;
+            }
+            String apiKey = SecureStore.get(this, "ai_key_" + provider.id);
+            if (apiKey.isEmpty()) {
+                toast("A chave deste provedor não está disponível. Edite a conexão.");
+                return;
+            }
+
+            Message user = new Message();
+            user.role = "user";
+            user.text = value;
+            chat.messages.add(user);
+            if (chat.messages.size() == 1 && "Nova conversa".equals(chat.title)) {
+                String title = value.replace('\n', ' ').trim();
+                chat.title = title.length() > 36
+                        ? title.substring(0, 33) + "..." : title;
+            }
+
+            JSONArray payload = new JSONArray();
+            try {
+                for (Message old : chat.messages) {
+                    if (!"user".equals(old.role) && !"assistant".equals(old.role)) continue;
+                    if (old.text.startsWith("Sua mensagem foi salva no histórico local.")
+                            || old.text.startsWith("Ainda não gerei uma resposta de IA:")) continue;
+                    JSONObject item = new JSONObject();
+                    item.put("role", old.role);
+                    item.put("content", old.text);
+                    payload.put(item);
+                }
+            } catch (JSONException error) {
+                chat.messages.remove(user);
+                toast("Não foi possível preparar o histórico da conversa.");
+                return;
+            }
+
+            Message pending = new Message();
+            pending.role = "assistant";
+            pending.text = "Gerando resposta com " + provider.name + "...";
+            chat.messages.add(pending);
+            isSending = true;
+            draftText = "";
+            saveData();
+            hideKeyboard();
+            renderChat();
+
+            final String requestEndpoint = provider.endpoint;
+            final String requestModel = provider.model;
+            final String requestKey = apiKey;
+            final String requestChatId = chat.id;
+            networkExecutor.execute(() -> {
+                try {
+                    String answer = AiProviderClient.chat(
+                            requestEndpoint, requestModel, requestKey, payload);
+                    runOnUiThread(() -> {
+                        isSending = false;
+                        pending.text = answer;
+                        saveData();
+                        if (requestChatId.equals(activeChatId) && isChatVisible()) {
+                            renderChat();
+                        } else {
+                            toast("Resposta recebida e salva no histórico.");
+                        }
+                    });
+                } catch (Exception error) {
+                    runOnUiThread(() -> {
+                        isSending = false;
+                        pending.text = "Falha ao consultar " + provider.name + ": "
+                                + safeError(error);
+                        saveData();
+                        if (requestChatId.equals(activeChatId) && isChatVisible()) {
+                            renderChat();
+                        } else {
+                            toast("A consulta falhou. Veja a conversa no histórico.");
+                        }
+                    });
+                }
+            });
+            return;
+        }
 
         Message user = new Message();
         user.role = "user";
@@ -1247,10 +1346,10 @@ public final class MainActivity extends Activity {
         }
 
         Message notice = new Message();
-        notice.role = "assistant";
-        notice.text = "Sua mensagem foi salva no histórico local. Ainda não gerei uma resposta de IA: o carregador GGUF e a geração incremental do llama.cpp ainda não foram conectados.";
+        notice.role = "notice";
+        notice.text = "Sua mensagem foi salva no histórico local. O motor llama.cpp ainda não carrega o GGUF nem gera respostas nesta versão.";
         if (!pendingAttachmentName.isEmpty()) {
-            notice.text += " O anexo foi registrado, mas a leitura do conteúdo também ainda não está implementada.";
+            notice.text += " O anexo foi registrado, mas seu conteúdo ainda não é interpretado.";
         }
         chat.messages.add(notice);
 
@@ -1262,31 +1361,43 @@ public final class MainActivity extends Activity {
         renderChat();
     }
 
+
     private void showModelPicker() {
         if (composeInput != null) draftText = composeInput.getText().toString();
-        if (models.isEmpty()) {
-            new AlertDialog.Builder(this)
-                    .setTitle("Nenhum modelo disponível")
-                    .setMessage("Importe um GGUF na aba Modelos. O carregamento ainda está em desenvolvimento.")
-                    .setNegativeButton("Fechar", null)
-                    .setPositiveButton("Importar GGUF", (d, w) -> openGgufPicker())
-                    .show();
-            return;
+        ArrayList<String> labels = new ArrayList<>();
+        ArrayList<String> targets = new ArrayList<>();
+
+        ModelFile selected = selectedModel();
+        labels.add(selected == null ? "IA local • sem GGUF selecionado"
+                : "IA local • " + selected.name);
+        targets.add("local|" + (selected == null ? "" : selected.uri));
+
+        for (ModelFile model : models) {
+            if (selected != null && selected.uri.equals(model.uri)) continue;
+            labels.add("GGUF local • " + model.name);
+            targets.add("local|" + model.uri);
         }
-        String[] names = new String[models.size()];
-        for (int i = 0; i < models.size(); i++) names[i] = models.get(i).name;
+        for (AiProvider provider : aiProviders) {
+            labels.add("Online • " + provider.name + " • " + provider.model);
+            targets.add("ai|" + provider.id);
+        }
+
+        String[] options = labels.toArray(new String[0]);
         new AlertDialog.Builder(this)
-                .setTitle("Selecionar arquivo GGUF")
-                .setItems(names, (d, which) -> {
-                    selectedModelUri = models.get(which).uri;
+                .setTitle("Escolher inteligência artificial")
+                .setItems(options, (dialog, which) -> {
+                    String target = targets.get(which);
+                    if (target.startsWith("local|")) {
+                        activeAiProviderId = "local";
+                        selectedModelUri = target.substring("local|".length());
+                    } else {
+                        activeAiProviderId = target.substring("ai|".length());
+                    }
                     saveData();
                     renderChat();
-                    Toast.makeText(this,
-                            "Arquivo selecionado; ainda não carregado na memória.",
-                            Toast.LENGTH_LONG).show();
                 })
                 .setNegativeButton("Cancelar", null)
-                .setNeutralButton("Importar outro", (d, w) -> openGgufPicker())
+                .setNeutralButton("Configurar IAs", (dialog, which) -> renderTab("ai"))
                 .show();
     }
 
