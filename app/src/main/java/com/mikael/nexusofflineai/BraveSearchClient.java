@@ -79,7 +79,7 @@ final class BraveSearchClient {
                     for (int j = 0; j < snippets.length(); j++) {
                         String part = snippets.optString(j, "").trim();
                         if (part.isEmpty()) continue;
-                        if (extracted.length() > 0) extracted.append("\\n");
+                        if (extracted.length() > 0) extracted.append("\n");
                         extracted.append(part);
                         if (extracted.length() >= 6000) break;
                     }
