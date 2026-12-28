@@ -502,7 +502,10 @@ public final class MainActivity extends Activity {
         body.addView(sectionTitle("Adicionar provedor",
                 "Conecte uma API com sua própria chave"));
         space(body, 9);
-        body.addView(actionButton("＋  OpenRouter", true,
+        body.addView(actionButton("＋  Gemini", true,
+                () -> configureProvider("gemini", null)));
+        space(body, 7);
+        body.addView(actionButton("＋  OpenRouter", false,
                 () -> configureProvider("openrouter", null)));
         space(body, 7);
         body.addView(actionButton("＋  Groq", false,
@@ -586,7 +589,11 @@ public final class MainActivity extends Activity {
         String endpoint = existing == null ? "" : existing.endpoint;
         String model = existing == null ? "" : existing.model;
         if (existing == null) {
-            if ("openrouter".equals(type)) {
+            if ("gemini".equals(type)) {
+                name = "Google Gemini";
+                endpoint = "https://generativelanguage.googleapis.com/v1beta/interactions";
+                model = "gemini-3.8-flash";
+            } else if ("openrouter".equals(type)) {
                 name = "OpenRouter";
                 endpoint = "https://openrouter.ai/api/v1/chat/completions";
                 model = "openrouter/free";
@@ -605,7 +612,7 @@ public final class MainActivity extends Activity {
         LinearLayout form = vertical();
         form.setPadding(dp(4), dp(5), dp(4), dp(5));
         EditText nameInput = formField("Nome para identificar", name);
-        EditText endpointInput = formField("Endpoint HTTPS completo (.../chat/completions)", endpoint);
+        EditText endpointInput = formField("Endpoint HTTPS completo", endpoint);
         EditText modelInput = formField("ID exato do modelo", model);
         EditText keyInput = formField("Chave da API (não será exibida novamente)", "");
         keyInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -634,7 +641,7 @@ public final class MainActivity extends Activity {
                         return;
                     }
                     if (!isValidChatEndpoint(providerEndpoint)) {
-                        toast("Informe um endpoint HTTPS válido que termine em /chat/completions.");
+                        toast("Endpoint inválido. Use HTTPS e o caminho adequado ao provedor.");
                         return;
                     }
                     String previousKey = SecureStore.get(this, "ai_key_" + id);
@@ -678,9 +685,12 @@ public final class MainActivity extends Activity {
 
     private boolean isValidChatEndpoint(String value) {
         Uri uri = Uri.parse(value);
-        return "https".equalsIgnoreCase(uri.getScheme())
-                && uri.getHost() != null
-                && value.toLowerCase(Locale.ROOT).endsWith("/chat/completions");
+        if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null) {
+            return false;
+        }
+        if (value.toLowerCase(Locale.ROOT).endsWith("/chat/completions")) return true;
+        return "generativelanguage.googleapis.com".equalsIgnoreCase(uri.getHost())
+                && "/v1beta/interactions".equals(uri.getPath());
     }
 
     private AiProvider findAiProvider(String id) {
@@ -739,14 +749,25 @@ public final class MainActivity extends Activity {
         toast("Testando conexão...");
         networkExecutor.execute(() -> {
             try {
-                String answer = AiProviderClient.chat(
-                        provider.endpoint, provider.model, key, messages);
-                runOnUiThread(() -> new AlertDialog.Builder(this)
-                        .setTitle("Conexão funcionando")
-                        .setMessage(answer.length() > 500 ? answer.substring(0, 500) : answer)
-                        .setPositiveButton("Fechar", null).show());
+                String answer;
+                if ("gemini".equals(provider.type)) {
+                    answer = AiProviderClient.geminiChat(provider.endpoint,
+                            provider.model, key, "Responda somente: conexão OK.", "").text;
+                } else {
+                    answer = AiProviderClient.chat(
+                            provider.endpoint, provider.model, key, messages);
+                }
+                runOnUiThread(() -> {
+                    if (isFinishing()) return;
+                    new AlertDialog.Builder(this)
+                            .setTitle("Conexão funcionando")
+                            .setMessage(answer.length() > 500 ? answer.substring(0, 500) : answer)
+                            .setPositiveButton("Fechar", null).show();
+                });
             } catch (Exception error) {
-                runOnUiThread(() -> toast("Falha no teste: " + safeError(error)));
+                runOnUiThread(() -> {
+                    if (!isFinishing()) toast("Falha no teste: " + safeError(error));
+                });
             }
         });
     }
@@ -1315,13 +1336,32 @@ public final class MainActivity extends Activity {
             final String requestModel = provider.model;
             final String requestKey = apiKey;
             final String requestChatId = chat.id;
+            final String previousGeminiId = "gemini".equals(provider.type)
+                    && provider.id.equals(chat.geminiProviderId)
+                    && provider.model.equals(chat.geminiModel)
+                    ? chat.geminiInteractionId : "";
             networkExecutor.execute(() -> {
                 try {
-                    String answer = AiProviderClient.chat(
-                            requestEndpoint, requestModel, requestKey, payload);
+                    String answer;
+                    String nextGeminiId = "";
+                    if ("gemini".equals(provider.type)) {
+                        AiProviderClient.GeminiResult result = AiProviderClient.geminiChat(
+                                requestEndpoint, requestModel, requestKey, value, previousGeminiId);
+                        answer = result.text;
+                        nextGeminiId = result.interactionId;
+                    } else {
+                        answer = AiProviderClient.chat(
+                                requestEndpoint, requestModel, requestKey, payload);
+                    }
+                    final String interactionId = nextGeminiId;
                     runOnUiThread(() -> {
                         if (isFinishing()) return;
                         isSending = false;
+                        if (!interactionId.isEmpty()) {
+                            chat.geminiInteractionId = interactionId;
+                            chat.geminiProviderId = provider.id;
+                            chat.geminiModel = provider.model;
+                        }
                         pending.text = answer;
                         saveData();
                         if (requestChatId.equals(activeChatId) && isChatVisible()) {
@@ -1697,6 +1737,9 @@ public final class MainActivity extends Activity {
                 Conversation chat = new Conversation();
                 chat.id = obj.optString("id", String.valueOf(i));
                 chat.title = obj.optString("title", "Conversa");
+                chat.geminiInteractionId = obj.optString("geminiInteractionId", "");
+                chat.geminiProviderId = obj.optString("geminiProviderId", "");
+                chat.geminiModel = obj.optString("geminiModel", "");
                 JSONArray messages = obj.optJSONArray("messages");
                 if (messages != null) {
                     for (int j = 0; j < messages.length(); j++) {
@@ -1763,6 +1806,9 @@ public final class MainActivity extends Activity {
             try {
                 obj.put("id", chat.id);
                 obj.put("title", chat.title);
+                obj.put("geminiInteractionId", chat.geminiInteractionId);
+                obj.put("geminiProviderId", chat.geminiProviderId);
+                obj.put("geminiModel", chat.geminiModel);
                 for (Message message : chat.messages) {
                     JSONObject m = new JSONObject();
                     m.put("role", message.role);
@@ -1975,6 +2021,9 @@ public final class MainActivity extends Activity {
     private static final class Conversation {
         String id = "";
         String title = "Nova conversa";
+        String geminiInteractionId = "";
+        String geminiProviderId = "";
+        String geminiModel = "";
         final ArrayList<Message> messages = new ArrayList<>();
     }
 
