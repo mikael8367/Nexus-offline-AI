@@ -1135,44 +1135,61 @@ public final class MainActivity extends Activity {
             String method = action.optString("method", "").toUpperCase(Locale.ROOT);
             String path = action.optString("path", "");
             JSONObject body = action.optJSONObject("body");
-            if (!"POST".equals(method) && !"PATCH".equals(method) && !"PUT".equals(method)) {
+            if (!"POST".equals(method) && !"PATCH".equals(method)
+                    && !"PUT".equals(method) && !"DELETE".equals(method)) {
                 toast("Método de escrita não reconhecido.");
                 return;
             }
-            new AlertDialog.Builder(this)
-                    .setTitle("Confirmar ação GitHub?")
-                    .setMessage(method + " " + path + "\n\n"
-                            + action.optString("summary")
-                            + "\n\nA chamada usará as permissões do token conectado. "
-                            + "Exclusões não são permitidas neste agente.")
-                    .setNegativeButton("Voltar", null)
-                    .setPositiveButton("Aprovar e executar", (d, w) -> {
-                        toast("Executando ação aprovada...");
-                        networkExecutor.execute(() -> {
-                            try {
-                                String result = GitHubClient.agentRequest(token, method, path, body);
-                                runOnUiThread(() -> {
-                                    if (isFinishing()) return;
-                                    task.lastGithubResult = result;
-                                    task.pendingGithubAction = "";
-                                    task.status = "RUNNING";
-                                    task.log("Ação GitHub aprovada e executada: "
-                                            + method + " " + path);
-                                    AgentTaskStore.save(this, task);
-                                    AgentTaskStore.enqueue(this, task, 0, true);
-                                    renderTab("agents");
-                                });
-                            } catch (Exception error) {
-                                runOnUiThread(() -> {
-                                    if (isFinishing()) return;
-                                    task.status = "PAUSED_ERROR";
-                                    task.log("A ação GitHub aprovada falhou: " + safeError(error));
-                                    AgentTaskStore.save(this, task);
-                                    renderTab("agents");
-                                });
-                            }
+
+            Runnable runApprovedCall = () -> {
+                toast("Executando ação GitHub aprovada...");
+                networkExecutor.execute(() -> {
+                    try {
+                        String result = GitHubClient.agentRequest(token, method, path, body);
+                        runOnUiThread(() -> {
+                            if (isFinishing()) return;
+                            task.lastGithubResult = result;
+                            task.pendingGithubAction = "";
+                            task.status = "RUNNING";
+                            task.log("Ação GitHub aprovada e executada: "
+                                    + method + " " + path);
+                            AgentTaskStore.save(this, task);
+                            AgentTaskStore.enqueue(this, task, 0, true);
+                            renderTab("agents");
                         });
-                    }).show();
+                    } catch (Exception error) {
+                        runOnUiThread(() -> {
+                            if (isFinishing()) return;
+                            task.status = "PAUSED_ERROR";
+                            task.log("A ação GitHub aprovada falhou: " + safeError(error));
+                            AgentTaskStore.save(this, task);
+                            renderTab("agents");
+                        });
+                    }
+                });
+            };
+
+            if ("DELETE".equals(method)) {
+                new AlertDialog.Builder(this)
+                        .setTitle("Confirmação extra: excluir no GitHub?")
+                        .setMessage("A IA pediu uma operação DELETE. Ela pode apagar um arquivo, issue, branch ou outro recurso, dependendo do endpoint.\n\n"
+                                + path + "\n\n"
+                                + action.optString("summary")
+                                + "\n\nA operação só será enviada porque você está confirmando esta exclusão específica.")
+                        .setNegativeButton("Não excluir", null)
+                        .setPositiveButton("Confirmo esta exclusão", (d, w) -> runApprovedCall.run())
+                        .show();
+            } else {
+                new AlertDialog.Builder(this)
+                        .setTitle("Confirmar ação GitHub?")
+                        .setMessage(method + " " + path + "\n\n"
+                                + action.optString("summary")
+                                + "\n\nA chamada usará as permissões do token conectado. "
+                                + "Confira o repositório e o conteúdo antes de aprovar.")
+                        .setNegativeButton("Voltar", null)
+                        .setPositiveButton("Aprovar e executar", (d, w) -> runApprovedCall.run())
+                        .show();
+            }
         } catch (JSONException error) {
             toast("Solicitação GitHub inválida.");
         }
@@ -1330,7 +1347,7 @@ public final class MainActivity extends Activity {
     private void showGithubConnectDialog() {
         LinearLayout form = vertical();
         form.setPadding(dp(4), dp(5), dp(4), dp(5));
-        form.addView(label("Use um fine-grained personal access token. Para esta tela, conceda apenas Metadata: Read-only para listar repositórios. Não cole o token em conversas ou no GitHub.", 12, muted(), false));
+        form.addView(label("Use um fine-grained personal access token e selecione somente os repositórios e permissões necessários. Metadata Read-only lista repositórios. Para leitura de código, use Contents Read-only; para editar arquivos, Contents Read and write; issues, pull requests e Actions precisam das permissões próprias. O agente só poderá agir dentro das permissões do token e pedirá aprovação para cada escrita. Exclusões exigem uma confirmação extra.", 12, muted(), false));
         space(form, 10);
         EditText tokenInput = formField("Token pessoal do GitHub", "");
         tokenInput.setInputType(InputType.TYPE_CLASS_TEXT
