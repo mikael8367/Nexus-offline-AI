@@ -50,7 +50,7 @@ final class GitHubClient {
             connection.setUseCaches(false);
             connection.setRequestProperty("Accept", "application/vnd.github+json");
             connection.setRequestProperty("Authorization", "Bearer " + token);
-            connection.setRequestProperty("X-GitHub-Api-Version", "2022-11-28");
+            connection.setRequestProperty("X-GitHub-Api-Version", "2026-03-10");
             connection.setRequestProperty("User-Agent", "Nexus-Offline-AI");
 
             int status = connection.getResponseCode();
