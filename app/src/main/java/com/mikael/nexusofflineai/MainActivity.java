@@ -1554,7 +1554,10 @@ public final class MainActivity extends Activity {
 
         Uri uri = data.getData();
         if (uri == null) return;
-        keepReadPermission(uri, data);
+        if (!keepReadPermission(uri, data)) {
+            toast("O Android não concedeu acesso permanente ao arquivo. Abra novamente pelo app Arquivos e escolha o documento.");
+            return;
+        }
 
         if (requestCode == REQUEST_GGUF) {
             String fileName = displayName(uri);
@@ -1570,13 +1573,37 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void keepReadPermission(Uri uri, Intent data) {
+    private boolean keepReadPermission(Uri uri, Intent data) {
+        int grantedFlags = data.getFlags();
+        boolean readGranted = (grantedFlags & Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0;
+        boolean persistableGranted =
+                (grantedFlags & Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) != 0;
+        if (!readGranted || !persistableGranted) return false;
         try {
-            int flags = data.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION;
-            getContentResolver().takePersistableUriPermission(uri, flags);
+            getContentResolver().takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            return true;
         } catch (SecurityException | IllegalArgumentException ignored) {
-            // Some document providers offer temporary, non-persistable access.
+            return false;
         }
+    }
+
+    private void releaseDocumentReadPermission(Uri uri) {
+        try {
+            getContentResolver().releasePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (SecurityException | IllegalArgumentException ignored) {
+            // The provider may already have revoked the grant.
+        }
+    }
+
+    private boolean isUriReferencedByChat(String uri) {
+        for (Conversation chat : conversations) {
+            for (Message message : chat.messages) {
+                if (uri.equals(message.attachmentUri)) return true;
+            }
+        }
+        return false;
     }
 
     private String displayName(Uri uri) {
@@ -1612,27 +1639,35 @@ public final class MainActivity extends Activity {
                 .setNegativeButton("Cancelar", null)
                 .setPositiveButton("Salvar modelo", null)
                 .create();
-        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
-                .setOnClickListener(v -> {
-                    String customName = input.getText().toString().trim();
-                    if (customName.isEmpty()) {
-                        toast("Digite um nome para o modelo.");
-                        return;
-                    }
-                    ModelFile model = findModel(uri.toString());
-                    if (model == null) {
-                        model = new ModelFile();
-                        model.uri = uri.toString();
-                        models.add(model);
-                    }
-                    model.name = customName;
-                    selectedModelUri = model.uri;
-                    saveData();
-                    dialog.dismiss();
-                    if (isChatVisible()) renderChat();
-                    else renderTab("models");
-                    toast("Modelo adicionado à biblioteca com o nome " + customName + ".");
-                }));
+        dialog.setOnShowListener(ignored -> {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                String customName = input.getText().toString().trim();
+                if (customName.isEmpty()) {
+                    toast("Digite um nome para o modelo.");
+                    return;
+                }
+                ModelFile model = findModel(uri.toString());
+                if (model == null) {
+                    model = new ModelFile();
+                    model.uri = uri.toString();
+                    models.add(model);
+                }
+                model.name = customName;
+                selectedModelUri = model.uri;
+                saveData();
+                dialog.dismiss();
+                if (isChatVisible()) renderChat();
+                else renderTab("models");
+                toast("Modelo adicionado à biblioteca com o nome " + customName + ".");
+            });
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> {
+                if (existing == null) releaseDocumentReadPermission(uri);
+                dialog.dismiss();
+            });
+        });
+        dialog.setOnCancelListener(d -> {
+            if (existing == null) releaseDocumentReadPermission(uri);
+        });
         dialog.show();
     }
 
@@ -1693,7 +1728,7 @@ public final class MainActivity extends Activity {
                         saveData();
                         renderTab("models");
                     } else if (which == 1) {
-                        showModelNameDialog(Uri.parse(model.uri), model.name + ".gguf");
+                        showModelNameDialog(Uri.parse(model.uri), model.name);
                     } else {
                         new AlertDialog.Builder(this)
                                 .setTitle("Remover da biblioteca?")
@@ -1702,6 +1737,9 @@ public final class MainActivity extends Activity {
                                 .setPositiveButton("Remover", (d, w) -> {
                                     models.remove(model);
                                     if (selectedModelUri.equals(model.uri)) selectedModelUri = "";
+                                    if (!isUriReferencedByChat(model.uri)) {
+                                        releaseDocumentReadPermission(Uri.parse(model.uri));
+                                    }
                                     saveData();
                                     renderTab("models");
                                 }).show();
