@@ -1011,7 +1011,24 @@ public final class MainActivity extends Activity {
             item.addView(label(task.finalReport, 12, fg(), false));
         }
 
-        if (!task.pendingGithubAction.isEmpty()
+        if ("APPROVED".equals(task.status)
+                || "APPROVAL_IN_FLIGHT".equals(task.status)) {
+            space(item, 8);
+            item.addView(label("Ação GitHub aprovada; processamento persistente em andamento.",
+                    12, accent(), false));
+        } else if ("APPROVAL_UNCERTAIN".equals(task.status)) {
+            space(item, 8);
+            item.addView(label("O Android interrompeu uma operação em ponto ambíguo. Confira o GitHub antes de continuar. O Nexus não repetirá essa escrita automaticamente.",
+                    12, muted(), false));
+            item.addView(actionButton("Continuar sem repetir a ação", false, () -> {
+                task.pendingGithubAction = "";
+                task.status = "RUNNING";
+                task.log("Usuário escolheu continuar sem repetir a operação GitHub incerta.");
+                AgentTaskStore.save(this, task);
+                AgentTaskStore.enqueue(this, task, 0, true);
+                renderTab("agents");
+            }));
+        } else if (!task.pendingGithubAction.isEmpty()
                 && "AWAITING_APPROVAL".equals(task.status)) {
             try {
                 JSONObject action = new JSONObject(task.pendingGithubAction);
@@ -1239,31 +1256,11 @@ public final class MainActivity extends Activity {
             if (bodyPreview.length() > 1800) bodyPreview = bodyPreview.substring(0, 1800) + "...";
             final String approvedBodyPreview = bodyPreview;
             Runnable runApprovedCall = () -> {
-                toast("Executando ação GitHub aprovada...");
-                networkExecutor.execute(() -> {
-                    try {
-                        String result = GitHubClient.agentRequest(token, method, path, body);
-                        runOnUiThread(() -> {
-                            if (isFinishing()) return;
-                            task.lastGithubResult = result;
-                            task.pendingGithubAction = "";
-                            task.status = "RUNNING";
-                            task.log("Ação GitHub aprovada e executada: "
-                                    + method + " " + path);
-                            AgentTaskStore.save(this, task);
-                            AgentTaskStore.enqueue(this, task, 0, true);
-                            renderTab("agents");
-                        });
-                    } catch (Exception error) {
-                        runOnUiThread(() -> {
-                            if (isFinishing()) return;
-                            task.status = "PAUSED_ERROR";
-                            task.log("A ação GitHub aprovada falhou: " + safeError(error));
-                            AgentTaskStore.save(this, task);
-                            renderTab("agents");
-                        });
-                    }
-                });
+                task.status = "APPROVED";
+                task.log("Ação GitHub aprovada pelo usuário. Execução persistente agendada.");
+                AgentTaskStore.save(this, task);
+                AgentTaskStore.enqueue(this, task, 0, true);
+                dialogSafeRenderAgents();
             };
 
             if ("DELETE".equals(method)) {
@@ -1292,6 +1289,11 @@ public final class MainActivity extends Activity {
         } catch (JSONException error) {
             toast("Solicitação GitHub inválida.");
         }
+    }
+
+    private void dialogSafeRenderAgents() {
+        toast("Ação aprovada. O trabalhador persistente irá processá-la.");
+        renderTab("agents");
     }
 
     private void rejectAgentGithubAction(AgentTaskStore.Task task) {
