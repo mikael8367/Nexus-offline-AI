@@ -147,13 +147,13 @@ final class WebPageReader {
         }
         String clean = COMMENTS.matcher(input).replaceAll(" ");
         clean = SCRIPT_STYLE.matcher(clean).replaceAll(" ");
-        clean = clean.replaceAll("(?i)</(p|div|li|h[1-6]|tr|section|article|br|td|th)>", "\\n");
+        clean = clean.replaceAll("(?i)</(p|div|li|h[1-6]|tr|section|article|br|td|th)>", "\n");
         clean = TAGS.matcher(clean).replaceAll(" ");
         clean = Html.fromHtml(clean, Html.FROM_HTML_MODE_LEGACY).toString();
         clean = clean.replace('\u00a0', ' ');
         clean = clean.replaceAll("[ \\t]+", " ");
-        clean = clean.replaceAll(" *\\n *", "\\n");
-        clean = clean.replaceAll("\\n{3,}", "\\n\\n");
+        clean = clean.replaceAll(" *\\n *", "\n");
+        clean = clean.replaceAll("\\n{3,}", "\n\n");
         return clean.trim();
     }
 
