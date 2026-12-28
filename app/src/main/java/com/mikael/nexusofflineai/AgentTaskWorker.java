@@ -187,7 +187,7 @@ public final class AgentTaskWorker extends Worker {
             task.status = "RUNNING";
             task.log("Ação GitHub aprovada e concluída: " + method + " " + path);
             AgentTaskStore.save(context, task);
-            AgentTaskStore.enqueue(context, task, 0, true);
+            AgentTaskStore.enqueue(context, task, 0, false);
             return Result.success();
         } catch (Exception error) {
             task.status = "APPROVAL_UNCERTAIN";
