@@ -64,6 +64,7 @@ Os agentes atuais usam provedores online. O motor GGUF local ainda não está in
 - GET, HEAD e OPTIONS podem ser usados para leitura. POST, PUT, PATCH e DELETE são colocados em aprovação humana antes da execução.
 - DELETE exige uma confirmação extra, mostrando endpoint, resumo e corpo da chamada. O Nexus não executa exclusões por conta própria.
 - A aprovação é gravada antes da execução e processada pelo WorkManager. Se o Android interromper uma escrita em um ponto ambíguo, a tarefa fica marcada para verificação manual e a operação não é repetida automaticamente.
+- Ações de escrita são aprovadas uma por vez; uma autorização anterior não libera as próximas ações sugeridas pelo agente.
 - A ponte usa JSON para endpoints REST/GraphQL em `api.github.com`; uploads binários e hosts especiais de upload ainda não fazem parte dela.
 - O endpoint e a operação só funcionam se o token tiver as permissões e o acesso exigidos pelo GitHub. Um fine-grained token limitado a alguns repositórios não dá acesso aos demais.
 - O token fica criptografado pelo Android Keystore. Desconectar apaga somente a cópia local; não revoga o token nas configurações do GitHub.
@@ -75,6 +76,7 @@ Os agentes atuais usam provedores online. O motor GGUF local ainda não está in
 - `arm64-v8a`, `minSdk 26`.
 - WorkManager 2.12.0 e OkHttp 4.12.0.
 - `llama.cpp` ainda é baixado pelo CMake a partir de `master`; a revisão precisa ser fixada antes de uma versão estável.
+- `.github/workflows/android-validate.yml` compila as fontes Java e C++ por acionamento manual e não empacota APK.
 - `.github/workflows/android-apk.yml` é manual (`workflow_dispatch`) e gera o APK de depuração ARM64 somente quando o workflow for iniciado.
 
 ## Próximas etapas
