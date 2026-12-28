@@ -27,6 +27,8 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.work.WorkManager;
+
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -77,6 +79,7 @@ public final class MainActivity extends Activity {
     private EditText composeInput;
     private LinearLayout historyRows;
     private LinearLayout modelRows;
+    private LinearLayout agentRows;
 
     public native String nativeEngineStatus();
 
@@ -130,6 +133,7 @@ public final class MainActivity extends Activity {
             case "history": page = historyScreen(); break;
             case "models": page = modelsScreen(); break;
             case "ai": page = aiScreen(); break;
+            case "agents": page = agentsScreen(); break;
             case "settings": page = settingsScreen(); break;
             default:
                 activeTab = "home";
@@ -154,6 +158,7 @@ public final class MainActivity extends Activity {
                 {"◷", "Histórico", "history"},
                 {"▤", "Modelos", "models"},
                 {"✧", "IAs", "ai"},
+                {"◉", "Agentes", "agents"},
                 {"⚙", "Ajustes", "settings"}
         };
         for (String[] item : items) {
@@ -813,6 +818,374 @@ public final class MainActivity extends Activity {
             return error.getClass().getSimpleName();
         }
         return message.length() > 220 ? message.substring(0, 220) : message;
+    }
+
+
+    // Persistent AI agents
+
+    private View agentsScreen() {
+        LinearLayout page = vertical();
+        page.addView(toolbar("Agentes", "Pesquisa e tarefas que retomam do ponto salvo", null));
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout body = vertical();
+        body.setPadding(dp(16), dp(14), dp(16), dp(24));
+
+        LinearLayout capability = card();
+        capability.addView(eyebrow("PESQUISA COM FONTES"));
+        space(capability, 7);
+        capability.addView(label("Pesquisa web + etapas com checkpoints", 16, fg(), true));
+        space(capability, 5);
+        capability.addView(label("O agente pesquisa na web, envia as fontes ao provedor de IA escolhido e salva o progresso a cada etapa. As tarefas podem ser retomadas quando o Android permitir executar o trabalho em segundo plano.",
+                12, muted(), false));
+        space(capability, 10);
+        capability.addView(actionButton(
+                SecureStore.get(this, "brave_search_key").isEmpty()
+                        ? "Configurar chave de pesquisa web" : "Atualizar chave de pesquisa web",
+                true, this::showBraveKeyDialog));
+        body.addView(capability);
+
+        space(body, 15);
+        AiProvider activeProvider = findAiProvider(activeAiProviderId);
+        String activeName = activeProvider == null
+                ? "Nenhum provedor online selecionado" : activeProvider.name + " • " + activeProvider.model;
+        body.addView(sectionTitle("IA usada pelos agentes", activeName));
+        space(body, 8);
+        body.addView(actionButton("Escolher IA online", false, () -> renderTab("ai")));
+
+        space(body, 17);
+        body.addView(sectionTitle("Criar uma tarefa", "Defina o objetivo e os limites"));
+        space(body, 8);
+        body.addView(actionButton("＋  Nova tarefa de agente", true, this::showCreateAgentTaskDialog));
+
+        space(body, 20);
+        List<AgentTaskStore.Task> tasks = AgentTaskStore.list(this);
+        body.addView(sectionTitle("Tarefas", tasks.size() + " tarefa(s) salva(s) neste aparelho"));
+        space(body, 9);
+        agentRows = vertical();
+        if (tasks.isEmpty()) {
+            LinearLayout empty = card();
+            empty.addView(label("Nenhuma tarefa ainda", 14, fg(), true));
+            space(empty, 5);
+            empty.addView(label("Crie uma pesquisa para o agente executar por etapas e salvar os resultados.",
+                    12, muted(), false));
+            agentRows.addView(empty);
+        } else {
+            for (AgentTaskStore.Task task : tasks) {
+                agentRows.addView(agentTaskCard(task));
+                space(agentRows, 9);
+            }
+        }
+        body.addView(agentRows);
+
+        space(body, 16);
+        LinearLayout local = card();
+        local.addView(label("Agentes locais", 14, fg(), true));
+        space(local, 5);
+        local.addView(label("A lista de GGUF local já está na aba Modelos, mas o carregador llama.cpp ainda não está ligado à geração. Por isso, tarefas autônomas locais serão ativadas depois da integração real do motor.",
+                12, muted(), false));
+        body.addView(local);
+
+        space(body, 16);
+        LinearLayout safety = card();
+        safety.addView(label("Limites e custos", 14, fg(), true));
+        space(safety, 5);
+        safety.addView(label("Cada etapa pode consumir uma chamada do provedor de IA e uma pesquisa web. Você define prazo, intervalo e número máximo de etapas. O Android pode adiar ou interromper o trabalho por bateria, rede, reinicialização ou cotas do sistema; não existe execução ininterrupta garantida por dias.",
+                12, muted(), false));
+        body.addView(safety);
+
+        scroll.addView(body);
+        page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+        return page;
+    }
+
+    private View agentTaskCard(AgentTaskStore.Task task) {
+        LinearLayout item = card();
+        LinearLayout heading = horizontal();
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        heading.addView(label(task.title, 14, fg(), true),
+                new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView status = label(task.status, 10,
+                "COMPLETED".equals(task.status) ? accent() : muted(), true);
+        heading.addView(status);
+        item.addView(heading);
+        space(item, 5);
+        item.addView(label(task.steps + " / " + task.maxSteps + " etapas • intervalo "
+                + task.intervalMinutes + " min", 11, muted(), false));
+        space(item, 6);
+        item.addView(label(task.objective, 12, fg(), false));
+        if (!task.progressLog.isEmpty()) {
+            space(item, 8);
+            String log = task.progressLog;
+            if (log.length() > 900) log = log.substring(log.length() - 900);
+            TextView progress = label(log, 11, muted(), false);
+            item.addView(progress);
+        }
+        if (!task.finalReport.isEmpty()) {
+            space(item, 8);
+            item.addView(label("Relatório final", 12, accent(), true));
+            space(item, 4);
+            item.addView(label(task.finalReport, 12, fg(), false));
+        }
+
+        if (!task.pendingGithubAction.isEmpty()
+                && "AWAITING_APPROVAL".equals(task.status)) {
+            try {
+                JSONObject action = new JSONObject(task.pendingGithubAction);
+                space(item, 9);
+                item.addView(label("A IA solicitou uma ação no GitHub:", 12, accent(), true));
+                item.addView(label(action.optString("method") + " "
+                        + action.optString("path") + "\n"
+                        + action.optString("summary"), 12, fg(), false));
+                space(item, 8);
+                LinearLayout approval = horizontal();
+                approval.addView(actionButton("Aprovar ação", true,
+                        () -> approveAgentGithubAction(task)),
+                        new LinearLayout.LayoutParams(0, -2, 1f));
+                horizontalSpace(approval, 8);
+                approval.addView(actionButton("Recusar", false,
+                        () -> rejectAgentGithubAction(task)),
+                        new LinearLayout.LayoutParams(0, -2, 1f));
+                item.addView(approval);
+            } catch (JSONException error) {
+                item.addView(label("Solicitação de ação inválida.", 11, muted(), false));
+            }
+        } else if ("RUNNING".equals(task.status) || "QUEUED".equals(task.status)) {
+            space(item, 8);
+            item.addView(actionButton("Pausar tarefa", false,
+                    () -> pauseAgentTask(task)));
+        } else if (!"COMPLETED".equals(task.status)
+                && !"AWAITING_APPROVAL".equals(task.status)) {
+            space(item, 8);
+            item.addView(actionButton("Retomar tarefa", true,
+                    () -> resumeAgentTask(task)));
+        }
+        animateIn(item, 25);
+        return item;
+    }
+
+    private void showBraveKeyDialog() {
+        LinearLayout form = vertical();
+        form.setPadding(dp(4), dp(5), dp(4), dp(5));
+        form.addView(label("A pesquisa é feita pela Brave Search API. A chave é separada das chaves dos provedores de IA e fica protegida pelo Android Keystore.",
+                12, muted(), false));
+        space(form, 9);
+        EditText key = formField("Chave Brave Search API", "");
+        key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        form.addView(key);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Pesquisa na web")
+                .setView(form)
+                .setNegativeButton("Cancelar", null)
+                .setNeutralButton("Abrir Brave API", (d, w) -> {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW,
+                                Uri.parse("https://api.search.brave.com/app/")));
+                    } catch (Exception error) {
+                        toast("Não foi possível abrir a página da Brave.");
+                    }
+                })
+                .setPositiveButton("Salvar chave", null)
+                .create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(v -> {
+                    String value = key.getText().toString().trim();
+                    if (value.isEmpty()) {
+                        toast("Informe a chave de pesquisa.");
+                        return;
+                    }
+                    try {
+                        SecureStore.put(this, "brave_search_key", value);
+                        dialog.dismiss();
+                        renderTab("agents");
+                    } catch (Exception error) {
+                        toast("Não foi possível proteger a chave no Android Keystore.");
+                    }
+                }));
+        dialog.show();
+    }
+
+    private void showCreateAgentTaskDialog() {
+        AiProvider provider = findAiProvider(activeAiProviderId);
+        if (provider == null) {
+            toast("Selecione primeiro um provedor de IA online na aba IAs.");
+            return;
+        }
+        if (SecureStore.get(this, "brave_search_key").isEmpty()) {
+            toast("Configure primeiro a chave da pesquisa web.");
+            showBraveKeyDialog();
+            return;
+        }
+
+        LinearLayout form = vertical();
+        form.setPadding(dp(4), dp(5), dp(4), dp(5));
+        EditText title = formField("Nome da tarefa", "Pesquisa de IA");
+        EditText objective = formField("O que o agente deve pesquisar e entregar?", "");
+        objective.setSingleLine(false);
+        objective.setMinLines(3);
+        objective.setMaxLines(5);
+        objective.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        EditText hours = formField("Prazo em horas (máximo 720)", "24");
+        hours.setInputType(InputType.TYPE_CLASS_NUMBER);
+        EditText interval = formField("Intervalo entre etapas em minutos (5 a 360)", "15");
+        interval.setInputType(InputType.TYPE_CLASS_NUMBER);
+        EditText steps = formField("Máximo de etapas (1 a 100)", "20");
+        steps.setInputType(InputType.TYPE_CLASS_NUMBER);
+
+        form.addView(label("IA: " + provider.name + " • " + provider.model,
+                12, accent(), true));
+        space(form, 7);
+        form.addView(title);
+        space(form, 7);
+        form.addView(objective);
+        space(form, 7);
+        form.addView(hours);
+        space(form, 7);
+        form.addView(interval);
+        space(form, 7);
+        form.addView(steps);
+        space(form, 7);
+        form.addView(label("A tarefa salva progresso por etapa. O prazo é um limite máximo, não uma promessa de execução contínua.",
+                11, muted(), false));
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Nova tarefa autônoma")
+                .setView(form)
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Iniciar", null)
+                .create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(v -> {
+                    String taskTitle = title.getText().toString().trim();
+                    String taskObjective = objective.getText().toString().trim();
+                    int durationHours = parseBounded(hours.getText().toString(), 24, 1, 720);
+                    int intervalMinutes = parseBounded(interval.getText().toString(), 15, 5, 360);
+                    int maxSteps = parseBounded(steps.getText().toString(), 20, 1, 100);
+                    if (taskTitle.isEmpty() || taskObjective.length() < 8) {
+                        toast("Informe um nome e um objetivo mais detalhado.");
+                        return;
+                    }
+                    AgentTaskStore.Task task = new AgentTaskStore.Task();
+                    task.title = taskTitle.length() > 64 ? taskTitle.substring(0, 64) : taskTitle;
+                    task.objective = taskObjective.length() > 3000
+                            ? taskObjective.substring(0, 3000) : taskObjective;
+                    task.currentQuery = task.objective;
+                    task.providerId = provider.id;
+                    task.createdAt = System.currentTimeMillis();
+                    task.deadlineAt = task.createdAt
+                            + TimeUnit.HOURS.toMillis(durationHours);
+                    task.intervalMinutes = intervalMinutes;
+                    task.maxSteps = maxSteps;
+                    task.status = "RUNNING";
+                    task.log("Tarefa criada. Pesquisa será executada por etapas.");
+                    AgentTaskStore.save(this, task);
+                    AgentTaskStore.enqueue(this, task, 0, true);
+                    dialog.dismiss();
+                    renderTab("agents");
+                    toast("Agente iniciado. O Android controla os horários de execução.");
+                }));
+        dialog.show();
+    }
+
+    private int parseBounded(String value, int fallback, int min, int max) {
+        try {
+            int parsed = Integer.parseInt(value.trim());
+            return Math.max(min, Math.min(max, parsed));
+        } catch (Exception ignored) {
+            return fallback;
+        }
+    }
+
+    private void pauseAgentTask(AgentTaskStore.Task task) {
+        AgentTaskStore.cancel(this, task.id);
+        task.status = "PAUSED";
+        task.log("Tarefa pausada pelo usuário.");
+        AgentTaskStore.save(this, task);
+        renderTab("agents");
+    }
+
+    private void resumeAgentTask(AgentTaskStore.Task task) {
+        if (System.currentTimeMillis() >= task.deadlineAt || task.steps >= task.maxSteps) {
+            task.status = "COMPLETED";
+            task.log("Não foi possível retomar: prazo ou limite de etapas já atingido.");
+            AgentTaskStore.save(this, task);
+            renderTab("agents");
+            return;
+        }
+        if (SecureStore.get(this, "brave_search_key").isEmpty()
+                || SecureStore.get(this, "ai_key_" + task.providerId).isEmpty()) {
+            toast("Configure novamente as chaves de pesquisa e do provedor.");
+            return;
+        }
+        task.status = "RUNNING";
+        task.log("Tarefa retomada pelo usuário.");
+        AgentTaskStore.save(this, task);
+        AgentTaskStore.enqueue(this, task, 0, true);
+        renderTab("agents");
+    }
+
+    private void approveAgentGithubAction(AgentTaskStore.Task task) {
+        String token = SecureStore.get(this, "github_token");
+        if (token.isEmpty()) {
+            toast("Conecte a conta GitHub antes de aprovar.");
+            return;
+        }
+        try {
+            JSONObject action = new JSONObject(task.pendingGithubAction);
+            String method = action.optString("method", "").toUpperCase(Locale.ROOT);
+            String path = action.optString("path", "");
+            JSONObject body = action.optJSONObject("body");
+            if (!"POST".equals(method) && !"PATCH".equals(method) && !"PUT".equals(method)) {
+                toast("Método de escrita não reconhecido.");
+                return;
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle("Confirmar ação GitHub?")
+                    .setMessage(method + " " + path + "\n\n"
+                            + action.optString("summary")
+                            + "\n\nA chamada usará as permissões do token conectado. "
+                            + "Exclusões não são permitidas neste agente.")
+                    .setNegativeButton("Voltar", null)
+                    .setPositiveButton("Aprovar e executar", (d, w) -> {
+                        toast("Executando ação aprovada...");
+                        networkExecutor.execute(() -> {
+                            try {
+                                String result = GitHubClient.agentRequest(token, method, path, body);
+                                runOnUiThread(() -> {
+                                    if (isFinishing()) return;
+                                    task.lastGithubResult = result;
+                                    task.pendingGithubAction = "";
+                                    task.status = "RUNNING";
+                                    task.log("Ação GitHub aprovada e executada: "
+                                            + method + " " + path);
+                                    AgentTaskStore.save(this, task);
+                                    AgentTaskStore.enqueue(this, task, 0, true);
+                                    renderTab("agents");
+                                });
+                            } catch (Exception error) {
+                                runOnUiThread(() -> {
+                                    if (isFinishing()) return;
+                                    task.status = "PAUSED_ERROR";
+                                    task.log("A ação GitHub aprovada falhou: " + safeError(error));
+                                    AgentTaskStore.save(this, task);
+                                    renderTab("agents");
+                                });
+                            }
+                        });
+                    }).show();
+        } catch (JSONException error) {
+            toast("Solicitação GitHub inválida.");
+        }
+    }
+
+    private void rejectAgentGithubAction(AgentTaskStore.Task task) {
+        task.pendingGithubAction = "";
+        task.lastGithubResult = "{\"approval\":\"rejected\"}";
+        task.status = "RUNNING";
+        task.log("A ação GitHub foi recusada pelo usuário. A tarefa poderá continuar sem essa alteração.");
+        AgentTaskStore.save(this, task);
+        AgentTaskStore.enqueue(this, task, 0, true);
+        renderTab("agents");
     }
 
     // Settings
