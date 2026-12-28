@@ -14,6 +14,7 @@ import android.provider.OpenableColumns;
 import android.speech.RecognizerIntent;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
@@ -32,6 +33,9 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.Locale;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Native mobile UI for Nexus Offline AI.
@@ -56,6 +60,12 @@ public final class MainActivity extends Activity {
 
     private final ArrayList<Conversation> conversations = new ArrayList<>();
     private final ArrayList<ModelFile> models = new ArrayList<>();
+    private final ArrayList<AiProvider> aiProviders = new ArrayList<>();
+    private final ArrayList<GitHubRepo> githubRepos = new ArrayList<>();
+    private final ExecutorService networkExecutor = Executors.newFixedThreadPool(2);
+    private String githubUsername = "";
+    private String activeAiProviderId = "local";
+    private boolean isSending = false;
     private String activeChatId = "";
     private String activeTab = "home";
     private String selectedModelUri = "";
@@ -113,6 +123,7 @@ public final class MainActivity extends Activity {
         switch (tab) {
             case "history": page = historyScreen(); break;
             case "models": page = modelsScreen(); break;
+            case "ai": page = aiScreen(); break;
             case "settings": page = settingsScreen(); break;
             default:
                 activeTab = "home";
@@ -136,6 +147,7 @@ public final class MainActivity extends Activity {
                 {"⌂", "Início", "home"},
                 {"◷", "Histórico", "history"},
                 {"▤", "Modelos", "models"},
+                {"✧", "IAs", "ai"},
                 {"⚙", "Ajustes", "settings"}
         };
         for (String[] item : items) {
@@ -454,6 +466,285 @@ public final class MainActivity extends Activity {
         }
     }
 
+
+    // AI providers
+
+    private View aiScreen() {
+        LinearLayout page = vertical();
+        page.addView(toolbar("Inteligências artificiais",
+                "Modelos locais e serviços online", null));
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout body = vertical();
+        body.setPadding(dp(16), dp(14), dp(16), dp(24));
+
+        LinearLayout local = card();
+        local.addView(eyebrow("SEM INTERNET"));
+        space(local, 7);
+        local.addView(label("llama.cpp • GGUF local", 16, fg(), true));
+        space(local, 5);
+        local.addView(label("Execução no aparelho, sem enviar conversas para serviços externos. O carregador e a geração local ainda estão em desenvolvimento.",
+                12, muted(), false));
+        space(local, 10);
+        body.addView(local);
+        body.addView(actionButton("Usar IA local", "local".equals(activeAiProviderId), () -> {
+            activeAiProviderId = "local";
+            saveData();
+            renderTab("ai");
+        }));
+
+        space(body, 20);
+        body.addView(sectionTitle("Adicionar provedor",
+                "Conecte uma API com sua própria chave"));
+        space(body, 9);
+        body.addView(actionButton("＋  OpenRouter", true,
+                () -> configureProvider("openrouter", null)));
+        space(body, 7);
+        body.addView(actionButton("＋  Groq", false,
+                () -> configureProvider("groq", null)));
+        space(body, 7);
+        body.addView(actionButton("＋  Mistral", false,
+                () -> configureProvider("mistral", null)));
+        space(body, 7);
+        body.addView(actionButton("＋  API compatível personalizada", false,
+                () -> configureProvider("custom", null)));
+
+        space(body, 20);
+        body.addView(sectionTitle("Seus provedores",
+                aiProviders.size() + " conexão(ões) configurada(s)"));
+        space(body, 9);
+        if (aiProviders.isEmpty()) {
+            LinearLayout empty = card();
+            empty.addView(label("Nenhum provedor online configurado", 14, fg(), true));
+            space(empty, 5);
+            empty.addView(label("Adicione um provedor e informe o ID do modelo e sua chave de API.",
+                    12, muted(), false));
+            body.addView(empty);
+        } else {
+            for (AiProvider provider : aiProviders) {
+                LinearLayout item = card();
+                LinearLayout heading = horizontal();
+                heading.setGravity(Gravity.CENTER_VERTICAL);
+                heading.addView(label(provider.name, 15, fg(), true),
+                        new LinearLayout.LayoutParams(0, -2, 1f));
+                if (provider.id.equals(activeAiProviderId)) {
+                    heading.addView(label("EM USO", 10, accent(), true));
+                }
+                item.addView(heading);
+                space(item, 5);
+                item.addView(label(provider.model, 12, muted(), false));
+                space(item, 4);
+                item.addView(label("Chave protegida pelo Android Keystore",
+                        11, accent(), false));
+                space(item, 10);
+                LinearLayout actions = horizontal();
+                actions.addView(actionButton("Usar", true, () -> {
+                    activeAiProviderId = provider.id;
+                    saveData();
+                    renderTab("ai");
+                }), new LinearLayout.LayoutParams(0, -2, 1f));
+                horizontalSpace(actions, 8);
+                actions.addView(actionButton("Gerenciar", false,
+                        () -> showProviderMenu(provider)),
+                        new LinearLayout.LayoutParams(0, -2, 1f));
+                item.addView(actions);
+                body.addView(item);
+                space(body, 9);
+                animateIn(item, Math.min(body.getChildCount(), 8) * 25L);
+            }
+        }
+
+        space(body, 16);
+        LinearLayout note = card();
+        note.addView(label("Importante sobre custos e privacidade", 14, fg(), true));
+        space(note, 5);
+        note.addView(label("Provedores online podem cobrar pelo uso e recebem o texto enviado. Confira preços, limites e políticas do serviço antes de usar uma chave. O Nexus não envia sua chave para o GitHub.",
+                12, muted(), false));
+        body.addView(note);
+
+        scroll.addView(body);
+        page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+        return page;
+    }
+
+    private void configureProvider(String type, AiProvider existing) {
+        String id = existing == null ? UUID.randomUUID().toString() : existing.id;
+        String name = existing == null ? "" : existing.name;
+        String endpoint = existing == null ? "" : existing.endpoint;
+        String model = existing == null ? "" : existing.model;
+        if (existing == null) {
+            if ("openrouter".equals(type)) {
+                name = "OpenRouter";
+                endpoint = "https://openrouter.ai/api/v1/chat/completions";
+                model = "openrouter/free";
+            } else if ("groq".equals(type)) {
+                name = "Groq";
+                endpoint = "https://api.groq.com/openai/v1/chat/completions";
+            } else if ("mistral".equals(type)) {
+                name = "Mistral";
+                endpoint = "https://api.mistral.ai/openai/v1/chat/completions";
+                model = "mistral-small-latest";
+            } else {
+                name = "Minha API";
+            }
+        }
+
+        LinearLayout form = vertical();
+        form.setPadding(dp(4), dp(5), dp(4), dp(5));
+        EditText nameInput = formField("Nome para identificar", name);
+        EditText endpointInput = formField("Endpoint HTTPS completo (.../chat/completions)", endpoint);
+        EditText modelInput = formField("ID exato do modelo", model);
+        EditText keyInput = formField("Chave da API (não será exibida novamente)", "");
+        keyInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        form.addView(nameInput);
+        space(form, 8);
+        form.addView(endpointInput);
+        space(form, 8);
+        form.addView(modelInput);
+        space(form, 8);
+        form.addView(keyInput);
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(existing == null ? "Adicionar provedor" : "Editar provedor")
+                .setView(form)
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Salvar", null)
+                .create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(v -> {
+                    String providerName = nameInput.getText().toString().trim();
+                    String providerEndpoint = endpointInput.getText().toString().trim();
+                    String providerModel = modelInput.getText().toString().trim();
+                    String secret = keyInput.getText().toString().trim();
+                    if (providerName.isEmpty() || providerModel.isEmpty()) {
+                        toast("Preencha o nome e o ID do modelo.");
+                        return;
+                    }
+                    if (!isValidChatEndpoint(providerEndpoint)) {
+                        toast("Informe um endpoint HTTPS válido que termine em /chat/completions.");
+                        return;
+                    }
+                    String previousKey = SecureStore.get(this, "ai_key_" + id);
+                    if (secret.isEmpty() && previousKey.isEmpty()) {
+                        toast("Informe a chave de API para conectar o provedor.");
+                        return;
+                    }
+                    try {
+                        if (!secret.isEmpty()) SecureStore.put(this, "ai_key_" + id, secret);
+                    } catch (Exception error) {
+                        toast("Não foi possível proteger a chave neste aparelho.");
+                        return;
+                    }
+
+                    AiProvider provider = existing == null ? new AiProvider() : existing;
+                    provider.id = id;
+                    provider.type = type;
+                    provider.name = providerName;
+                    provider.endpoint = providerEndpoint;
+                    provider.model = providerModel;
+                    if (existing == null) aiProviders.add(provider);
+                    saveData();
+                    dialog.dismiss();
+                    renderTab("ai");
+                }));
+        dialog.show();
+    }
+
+    private EditText formField(String hint, String value) {
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setTextSize(14);
+        input.setTextColor(fg());
+        input.setHintTextColor(muted());
+        input.setHint(hint);
+        input.setPadding(dp(12), dp(8), dp(12), dp(8));
+        input.setBackground(round(surface(), stroke(), 12));
+        if (value != null && !value.isEmpty()) input.setText(value);
+        return input;
+    }
+
+    private boolean isValidChatEndpoint(String value) {
+        Uri uri = Uri.parse(value);
+        return "https".equalsIgnoreCase(uri.getScheme())
+                && uri.getHost() != null
+                && value.toLowerCase(Locale.ROOT).endsWith("/chat/completions");
+    }
+
+    private AiProvider findAiProvider(String id) {
+        for (AiProvider provider : aiProviders) {
+            if (provider.id.equals(id)) return provider;
+        }
+        return null;
+    }
+
+    private void showProviderMenu(AiProvider provider) {
+        String[] options = {"Usar nesta conversa", "Editar", "Testar conexão", "Remover"};
+        new AlertDialog.Builder(this).setTitle(provider.name).setItems(options,
+                (dialog, which) -> {
+                    if (which == 0) {
+                        activeAiProviderId = provider.id;
+                        saveData();
+                        renderTab("ai");
+                    } else if (which == 1) {
+                        configureProvider(provider.type, provider);
+                    } else if (which == 2) {
+                        testProvider(provider);
+                    } else {
+                        new AlertDialog.Builder(this)
+                                .setTitle("Remover provedor?")
+                                .setMessage("A configuração e a chave protegida serão removidas deste aparelho. Isso não cancela cobranças na conta do serviço.")
+                                .setNegativeButton("Cancelar", null)
+                                .setPositiveButton("Remover", (d, w) -> {
+                                    SecureStore.remove(this, "ai_key_" + provider.id);
+                                    aiProviders.remove(provider);
+                                    if (activeAiProviderId.equals(provider.id)) {
+                                        activeAiProviderId = "local";
+                                    }
+                                    saveData();
+                                    renderTab("ai");
+                                }).show();
+                    }
+                }).show();
+    }
+
+    private void testProvider(AiProvider provider) {
+        String key = SecureStore.get(this, "ai_key_" + provider.id);
+        if (key.isEmpty()) {
+            toast("A chave deste provedor não está disponível. Edite a conexão.");
+            return;
+        }
+        JSONArray messages = new JSONArray();
+        JSONObject message = new JSONObject();
+        try {
+            message.put("role", "user");
+            message.put("content", "Responda somente: conexão OK.");
+            messages.put(message);
+        } catch (JSONException error) {
+            toast("Não foi possível preparar o teste.");
+            return;
+        }
+        toast("Testando conexão...");
+        networkExecutor.execute(() -> {
+            try {
+                String answer = AiProviderClient.chat(
+                        provider.endpoint, provider.model, key, messages);
+                runOnUiThread(() -> new AlertDialog.Builder(this)
+                        .setTitle("Conexão funcionando")
+                        .setMessage(answer.length() > 500 ? answer.substring(0, 500) : answer)
+                        .setPositiveButton("Fechar", null).show());
+            } catch (Exception error) {
+                runOnUiThread(() -> toast("Falha no teste: " + safeError(error)));
+            }
+        });
+    }
+
+    private String safeError(Exception error) {
+        String message = error.getMessage();
+        if (message == null || message.trim().isEmpty()) {
+            return error.getClass().getSimpleName();
+        }
+        return message.length() > 220 ? message.substring(0, 220) : message;
+    }
+
     // Settings
 
     private View settingsScreen() {
@@ -520,6 +811,11 @@ public final class MainActivity extends Activity {
         privacy.addView(label("O histórico e a lista de modelos ficam nas preferências locais do app. Os anexos são escolhidos pelo seletor do Android; esta versão não os envia a servidores.",
                 12, muted(), false));
         body.addView(privacy);
+
+        space(body, 20);
+        body.addView(sectionTitle("Integração GitHub", "Conexão de leitura com sua conta"));
+        space(body, 9);
+        body.addView(githubCard());
 
         space(body, 20);
         body.addView(sectionTitle("Sobre", "Informações do aplicativo"));
