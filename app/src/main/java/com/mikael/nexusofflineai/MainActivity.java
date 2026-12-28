@@ -163,6 +163,7 @@ public final class MainActivity extends Activity {
             });
             nav.addView(cell);
         }
+        animateIn(nav, 35);
         return nav;
     }
 
