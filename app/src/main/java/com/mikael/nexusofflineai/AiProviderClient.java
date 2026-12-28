@@ -69,6 +69,21 @@ final class AiProviderClient {
             if (message == null) throw new JSONException("Resposta sem message.");
             String content = message.optString("content", "");
             if (content.isEmpty()) {
+                Object rawContent = message.opt("content");
+                if (rawContent instanceof JSONArray) {
+                    StringBuilder collected = new StringBuilder();
+                    JSONArray parts = (JSONArray) rawContent;
+                    for (int i = 0; i < parts.length(); i++) {
+                        JSONObject part = parts.optJSONObject(i);
+                        if (part != null && "text".equals(part.optString("type"))) {
+                            if (collected.length() > 0) collected.append("\n");
+                            collected.append(part.optString("text", ""));
+                        }
+                    }
+                    content = collected.toString();
+                }
+            }
+            if (content.isEmpty()) {
                 throw new JSONException("A API retornou uma resposta vazia ou incompatível.");
             }
             return content;
@@ -132,7 +147,7 @@ final class AiProviderClient {
             for (int i = 0; i < content.length(); i++) {
                 JSONObject part = content.optJSONObject(i);
                 if (part != null && "text".equals(part.optString("type"))) {
-                    if (answer.length() > 0) answer.append("\\n");
+                    if (answer.length() > 0) answer.append("\n");
                     answer.append(part.optString("text", ""));
                 }
             }
