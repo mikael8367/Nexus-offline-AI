@@ -5,7 +5,9 @@
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <memory>
 #include <mutex>
+#include <stdexcept>
 #include <string>
 #include <vector>
 #include <unistd.h>
@@ -151,7 +153,7 @@ std::string format_chat(
     }
 
     // Safe fallback for GGUF files without a supported embedded chat template.
-    std::string fallback = "System: " + system_prompt + "\n";
+    std::string fallback;
     for (const auto & message : messages) {
         if (message.role == nullptr || message.content == nullptr) continue;
         fallback += message.role;
@@ -353,31 +355,31 @@ Java_com_mikael_nexusofflineai_LlamaInference_nativeGenerate(
         }
 
         llama_memory_clear(llama_get_memory(g_context), false);
-        llama_batch_ext * batch = llama_batch_ext_init(g_context);
-        if (batch == nullptr) throw std::runtime_error("Não foi possível alocar o lote de tokens.");
-        if (!decode_prompt(tokens, batch)) {
-            llama_batch_ext_free(batch);
+        std::unique_ptr<llama_batch_ext, decltype(&llama_batch_ext_free)> batch(
+                llama_batch_ext_init(g_context), llama_batch_ext_free);
+        if (!batch) throw std::runtime_error("Não foi possível alocar o lote de tokens.");
+        if (!decode_prompt(tokens, batch.get())) {
             throw std::runtime_error("Falha ao processar o texto de entrada no llama.cpp.");
         }
 
         llama_sampler_chain_params sampler_params = llama_sampler_chain_default_params();
         sampler_params.no_perf = true;
-        llama_sampler * sampler = llama_sampler_chain_init(sampler_params);
-        if (sampler == nullptr) {
-            llama_batch_ext_free(batch);
+        std::unique_ptr<llama_sampler, decltype(&llama_sampler_free)> sampler(
+                llama_sampler_chain_init(sampler_params), llama_sampler_free);
+        if (!sampler) {
             throw std::runtime_error("Não foi possível iniciar o sampler.");
         }
-        llama_sampler_chain_add(sampler, llama_sampler_init_top_k(40));
-        llama_sampler_chain_add(sampler, llama_sampler_init_top_p(0.90f, 1));
-        llama_sampler_chain_add(sampler, llama_sampler_init_temp(0.70f));
-        llama_sampler_chain_add(sampler, llama_sampler_init_dist(g_seed++));
+        llama_sampler_chain_add(sampler.get(), llama_sampler_init_top_k(40));
+        llama_sampler_chain_add(sampler.get(), llama_sampler_init_top_p(0.90f, 1));
+        llama_sampler_chain_add(sampler.get(), llama_sampler_init_temp(0.70f));
+        llama_sampler_chain_add(sampler.get(), llama_sampler_init_dist(g_seed++));
 
         std::string output;
         output.reserve(static_cast<size_t>(max_tokens) * 8);
         llama_pos position = static_cast<llama_pos>(tokens.size());
         for (int i = 0; i < max_tokens; ++i) {
             if (g_cancel_requested.load()) break;
-            const llama_token token = llama_sampler_sample(sampler, g_context, -1);
+            const llama_token token = llama_sampler_sample(sampler.get(), g_context, -1);
             if (llama_vocab_is_eog(g_vocab, token)) break;
 
             char piece[256];
@@ -394,19 +396,17 @@ Java_com_mikael_nexusofflineai_LlamaInference_nativeGenerate(
             }
 
             if (i + 1 < max_tokens && !g_cancel_requested.load()) {
-                llama_batch_ext_clear(batch);
-                const int32_t idx = llama_batch_ext_add_token(batch, 0, token);
-                if (idx < 0 || !llama_batch_ext_set_pos(batch, idx, &position)
-                        || !llama_batch_ext_set_output_logits(batch, idx, true)
-                        || llama_process(g_context, LLAMA_PROCESS_TYPE_DECODE, batch) != 0) {
+                llama_batch_ext_clear(batch.get());
+                const int32_t idx = llama_batch_ext_add_token(batch.get(), 0, token);
+                if (idx < 0 || !llama_batch_ext_set_pos(batch.get(), idx, &position)
+                        || !llama_batch_ext_set_output_logits(batch.get(), idx, true)
+                        || llama_process(g_context, LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0) {
                     throw std::runtime_error("Falha ao decodificar o próximo token.");
                 }
                 ++position;
             }
         }
 
-        llama_sampler_free(sampler);
-        llama_batch_ext_free(batch);
         if (output.empty()) {
             if (g_cancel_requested.load()) return to_java_string(env, "Geração interrompida.");
             throw std::runtime_error("O modelo terminou sem produzir texto.");
