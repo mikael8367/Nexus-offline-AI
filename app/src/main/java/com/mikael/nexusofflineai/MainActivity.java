@@ -433,7 +433,7 @@ public final class MainActivity extends Activity {
         LinearLayout tip = card();
         tip.addView(label("Sobre os arquivos GGUF", 14, fg(), true));
         space(tip, 6);
-        tip.addView(label("O arquivo permanece no local escolhido pelo Android; o Nexus salva uma referência persistente e o nome que você definir. Nesta versão, o modelo ainda não é carregado nem executado.",
+        tip.addView(label("O arquivo permanece no armazenamento escolhido no Android. O Nexus mantém a permissão SAF e abre o documento diretamente por descritor, sem cópia permanente. Modelos GGUF divididos em várias partes ainda não são suportados.",
                 13, muted(), false));
         body.addView(tip);
 
@@ -2083,17 +2083,18 @@ public final class MainActivity extends Activity {
                 localHistory.add(old);
             }
         }
-        if (localHistory.size() > 8) {
+        if (localHistory.size() > 6) {
             localHistory = new ArrayList<>(localHistory.subList(
-                    localHistory.size() - 8, localHistory.size()));
+                    localHistory.size() - 6, localHistory.size()));
         }
         ArrayList<String> localRoles = new ArrayList<>();
         ArrayList<String> localContents = new ArrayList<>();
         for (Message old : localHistory) {
             localRoles.add(old.role);
             String messageText = old.text == null ? "" : old.text;
-            if (messageText.length() > 6000) {
-                messageText = messageText.substring(0, 6000)
+            int limit = "user".equals(old.role) ? 2400 : 900;
+            if (messageText.length() > limit) {
+                messageText = messageText.substring(0, limit)
                         + "\\n[Conteúdo anterior reduzido pelo Nexus]";
             }
             localContents.add(messageText);
@@ -2200,9 +2201,9 @@ public final class MainActivity extends Activity {
             int count;
             while ((count = input.read(buffer)) != -1) {
                 total += count;
-                if (total > 48 * 1024) {
+                if (total > 6 * 1024) {
                     throw new IllegalArgumentException(
-                            "O anexo de texto ultrapassa 48 KB. Divida o arquivo e envie uma parte menor.");
+                            "O anexo de texto ultrapassa 6 KB. Divida o arquivo e envie uma parte menor para caber no contexto local.");
                 }
                 output.write(buffer, 0, count);
             }
@@ -2367,6 +2368,17 @@ public final class MainActivity extends Activity {
         return false;
     }
 
+    private boolean isUriReferencedByAgent(String uri) {
+        for (AgentTaskStore.Task task : AgentTaskStore.list(this)) {
+            if (uri != null && uri.equals(task.modelUri)
+                    && !"COMPLETED".equals(task.status)
+                    && !"CANCELLED".equals(task.status)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private String displayName(Uri uri) {
         try (android.database.Cursor cursor = getContentResolver().query(
                 uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
@@ -2499,7 +2511,12 @@ public final class MainActivity extends Activity {
                                 .setPositiveButton("Remover", (d, w) -> {
                                     models.remove(model);
                                     if (selectedModelUri.equals(model.uri)) selectedModelUri = "";
-                                    if (!isUriReferencedByChat(model.uri)) {
+                                    if (model.uri.equals(selectedModelUri)) {
+                                        selectedModelUri = "";
+                                        LlamaInference.unload();
+                                    }
+                                    if (!isUriReferencedByChat(model.uri)
+                                            && !isUriReferencedByAgent(model.uri)) {
                                         releaseDocumentReadPermission(Uri.parse(model.uri));
                                     }
                                     saveData();
