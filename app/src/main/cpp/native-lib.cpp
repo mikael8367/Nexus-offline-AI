@@ -238,8 +238,9 @@ Java_com_mikael_nexusofflineai_LlamaInference_nativeLoadModel(
 
     llama_model_params model_params = llama_model_default_params();
     model_params.n_gpu_layers = 0;
-    model_params.use_mmap = true;
-    model_params.use_mlock = false;
+    // This pinned llama.cpp revision exposes mmap through load_mode.
+    model_params.load_mode = LLAMA_LOAD_MODE_MMAP;
+    model_params.lazy_mode = LLAMA_LAZY_MODE_OFF;
     g_model = llama_model_load_from_file(model_path, model_params);
     if (g_model == nullptr) {
         release_model_locked();
