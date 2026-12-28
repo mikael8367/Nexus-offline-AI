@@ -461,6 +461,7 @@ public final class MainActivity extends Activity {
             animateIn(item, Math.min(modelRows.getChildCount(), 8) * 30L);
             item.setOnClickListener(v -> {
                 selectedModelUri = model.uri;
+                activeAiProviderId = "local";
                 saveData();
                 renderTab("models");
                 Toast.makeText(this, "Selecionado. Ainda não carregado na memória.",
@@ -637,6 +638,9 @@ public final class MainActivity extends Activity {
 
         LinearLayout form = vertical();
         form.setPadding(dp(4), dp(5), dp(4), dp(5));
+        form.addView(label("A chave será enviada ao endpoint informado. Use apenas o endereço oficial do provedor ou um servidor em que você confia.",
+                12, muted(), false));
+        space(form, 8);
         EditText nameInput = formField("Nome para identificar", name);
         EditText endpointInput = formField("Endpoint HTTPS completo", endpoint);
         EditText modelInput = formField("ID exato do modelo", model);
@@ -1059,7 +1063,7 @@ public final class MainActivity extends Activity {
     private void disconnectGitHub() {
         new AlertDialog.Builder(this)
                 .setTitle("Desconectar GitHub?")
-                .setMessage("O token criptografado e a lista local de repositórios serão removidos deste aparelho. Nada será alterado no GitHub.")
+                .setMessage("O token salvo e a lista local serão removidos deste aparelho. Isso não revoga o token na sua conta GitHub; para invalidá-lo, faça a revogação nas configurações do GitHub. Nenhum repositório será alterado.")
                 .setNegativeButton("Cancelar", null)
                 .setPositiveButton("Desconectar", (d, w) -> {
                     SecureStore.remove(this, "github_token");
@@ -1409,6 +1413,7 @@ public final class MainActivity extends Activity {
                     runOnUiThread(() -> {
                         if (isFinishing()) return;
                         isSending = false;
+                        pending.role = "notice";
                         pending.text = "Falha ao consultar " + provider.name + ": "
                                 + safeError(error);
                         saveData();
@@ -1554,18 +1559,21 @@ public final class MainActivity extends Activity {
 
         Uri uri = data.getData();
         if (uri == null) return;
+        String selectedFileName = "";
+        if (requestCode == REQUEST_GGUF) {
+            selectedFileName = displayName(uri);
+            if (!selectedFileName.toLowerCase(Locale.ROOT).endsWith(".gguf")) {
+                toast("Selecione um arquivo com extensão .gguf.");
+                return;
+            }
+        }
         if (!keepReadPermission(uri, data)) {
             toast("O Android não concedeu acesso permanente ao arquivo. Abra novamente pelo app Arquivos e escolha o documento.");
             return;
         }
 
         if (requestCode == REQUEST_GGUF) {
-            String fileName = displayName(uri);
-            if (!fileName.toLowerCase(Locale.ROOT).endsWith(".gguf")) {
-                toast("Selecione um arquivo com extensão .gguf.");
-                return;
-            }
-            showModelNameDialog(uri, fileName);
+            showModelNameDialog(uri, selectedFileName);
         } else if (requestCode == REQUEST_ATTACHMENT) {
             pendingAttachmentUri = uri.toString();
             pendingAttachmentName = displayName(uri);
@@ -1654,6 +1662,7 @@ public final class MainActivity extends Activity {
                 }
                 model.name = customName;
                 selectedModelUri = model.uri;
+                activeAiProviderId = "local";
                 saveData();
                 dialog.dismiss();
                 if (isChatVisible()) renderChat();
@@ -1826,6 +1835,7 @@ public final class MainActivity extends Activity {
                 }
                 for (Message message : chat.messages) {
                     if (message.text.startsWith("Gerando resposta com ")) {
+                        message.role = "notice";
                         message.text = "A consulta foi interrompida antes de terminar. Envie a mensagem novamente.";
                     }
                 }
