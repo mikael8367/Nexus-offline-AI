@@ -88,9 +88,6 @@ public final class AgentTaskWorker extends Worker {
                     searchKey, 6);
             String githubToken = SecureStore.get(context, "github_token");
             String prompt = buildPrompt(task, searchResults, githubToken);
-            // Previous tool results have been included in this model call.
-            task.lastGithubResult = "";
-            task.lastBrowserResult = "";
 
             String answer;
             String nextGeminiId = "";
@@ -121,6 +118,9 @@ public final class AgentTaskWorker extends Worker {
             }
 
             if (isStopped()) return Result.retry();
+            // Clear only after the provider returned successfully. Failed attempts keep their tool context.
+            task.lastGithubResult = "";
+            task.lastBrowserResult = "";
             if (!nextGeminiId.isEmpty()) {
                 task.geminiInteractionId = nextGeminiId;
                 task.geminiProviderId = provider.id;
