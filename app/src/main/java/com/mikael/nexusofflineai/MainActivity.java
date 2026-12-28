@@ -587,11 +587,12 @@ public final class MainActivity extends Activity {
                 }
             }
         }
-        String id = existing == null ? UUID.randomUUID().toString() : existing.id;
-        String name = existing == null ? "" : existing.name;
-        String endpoint = existing == null ? "" : existing.endpoint;
-        String model = existing == null ? "" : existing.model;
-        if (existing == null) {
+        final AiProvider providerToEdit = existing;
+        String id = providerToEdit == null ? UUID.randomUUID().toString() : providerToEdit.id;
+        String name = providerToEdit == null ? "" : providerToEdit.name;
+        String endpoint = providerToEdit == null ? "" : providerToEdit.endpoint;
+        String model = providerToEdit == null ? "" : providerToEdit.model;
+        if (providerToEdit == null) {
             if ("gemini".equals(type)) {
                 name = "Google Gemini";
                 endpoint = "https://generativelanguage.googleapis.com/v1beta/interactions";
@@ -632,7 +633,7 @@ public final class MainActivity extends Activity {
         form.addView(keyInput);
 
         AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(existing == null ? "Adicionar provedor" : "Editar provedor")
+                .setTitle(providerToEdit == null ? "Adicionar provedor" : "Editar provedor")
                 .setView(form)
                 .setNegativeButton("Cancelar", null)
                 .setPositiveButton("Salvar", null)
@@ -663,13 +664,13 @@ public final class MainActivity extends Activity {
                         return;
                     }
 
-                    AiProvider provider = existing == null ? new AiProvider() : existing;
+                    AiProvider provider = providerToEdit == null ? new AiProvider() : providerToEdit;
                     provider.id = id;
                     provider.type = type;
                     provider.name = providerName;
                     provider.endpoint = providerEndpoint;
                     provider.model = providerModel;
-                    if (existing == null) aiProviders.add(provider);
+                    if (providerToEdit == null) aiProviders.add(provider);
                     saveData();
                     dialog.dismiss();
                     renderTab("ai");
