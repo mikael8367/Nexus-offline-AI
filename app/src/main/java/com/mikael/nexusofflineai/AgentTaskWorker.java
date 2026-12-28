@@ -32,6 +32,16 @@ public final class AgentTaskWorker extends Worker {
 
         AgentTaskStore.Task task = AgentTaskStore.get(context, taskId);
         if (task == null) return Result.success();
+        if ("APPROVAL_IN_FLIGHT".equals(task.status)) {
+            task.status = "APPROVAL_UNCERTAIN";
+            task.log("O Android interrompeu uma chamada de escrita GitHub. Verifique o recurso no GitHub; a operação não será repetida automaticamente.");
+            AgentTaskStore.save(context, task);
+            return Result.success();
+        }
+        if ("APPROVED".equals(task.status)) {
+            if (isStopped()) return Result.retry();
+            return executeApprovedGithubAction(context, task);
+        }
         if (!"RUNNING".equals(task.status) && !"QUEUED".equals(task.status)) {
             return Result.success();
         }
@@ -137,6 +147,51 @@ public final class AgentTaskWorker extends Worker {
         } catch (Exception error) {
             task.status = "PAUSED_ERROR";
             task.log("Etapa pausada: " + safeMessage(error));
+            AgentTaskStore.save(context, task);
+            return Result.success();
+        }
+    }
+
+    private Result executeApprovedGithubAction(Context context, AgentTaskStore.Task task) {
+        String token = SecureStore.get(context, "github_token");
+        if (token.isEmpty() || task.pendingGithubAction.isEmpty()) {
+            task.status = "AWAITING_APPROVAL";
+            task.log("A conta GitHub ou a solicitação pendente não está disponível; nenhuma chamada foi enviada.");
+            AgentTaskStore.save(context, task);
+            return Result.success();
+        }
+
+        try {
+            JSONObject action = new JSONObject(task.pendingGithubAction);
+            String method = action.optString("method", "").toUpperCase(java.util.Locale.ROOT);
+            String path = action.optString("path", "");
+            if (!"POST".equals(method) && !"PUT".equals(method)
+                    && !"PATCH".equals(method) && !"DELETE".equals(method)) {
+                task.status = "AWAITING_APPROVAL";
+                task.log("Método da ação aprovada é inválido. Nenhuma chamada foi enviada.");
+                AgentTaskStore.save(context, task);
+                return Result.success();
+            }
+
+            // Persist the in-flight state before issuing a non-idempotent write.
+            // If Android kills this Worker, the next run marks it uncertain rather than replaying it.
+            task.status = "APPROVAL_IN_FLIGHT";
+            AgentTaskStore.save(context, task);
+            if (isStopped()) return Result.retry();
+
+            JSONObject body = action.optJSONObject("body");
+            String result = GitHubClient.agentRequest(token, method, path, body);
+            task.lastGithubResult = result.length() > 16000
+                    ? result.substring(0, 16000) : result;
+            task.pendingGithubAction = "";
+            task.status = "RUNNING";
+            task.log("Ação GitHub aprovada e concluída: " + method + " " + path);
+            AgentTaskStore.save(context, task);
+            AgentTaskStore.enqueue(context, task, 0, true);
+            return Result.success();
+        } catch (Exception error) {
+            task.status = "APPROVAL_UNCERTAIN";
+            task.log("A chamada GitHub aprovada retornou erro ou foi interrompida. Verifique o recurso antes de continuar; não será repetida automaticamente. Detalhe: " + safeMessage(error));
             AgentTaskStore.save(context, task);
             return Result.success();
         }
