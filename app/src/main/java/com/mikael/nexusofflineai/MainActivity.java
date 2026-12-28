@@ -2075,7 +2075,7 @@ public final class MainActivity extends Activity {
         chat.messages.add(user);
 
         if (chat.messages.size() == 1 && "Nova conversa".equals(chat.title)) {
-            String title = user.text.replace('\\n', ' ').trim();
+            String title = user.text.replace('\n', ' ').trim();
             chat.title = title.length() > 36
                     ? title.substring(0, 33) + "..." : title;
         }
