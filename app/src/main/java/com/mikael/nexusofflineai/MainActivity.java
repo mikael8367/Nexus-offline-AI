@@ -973,6 +973,7 @@ public final class MainActivity extends Activity {
         EditText key = formField("Chave Brave Search API", "");
         key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         form.addView(key);
+        final boolean returnToChat = isChatVisible();
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Pesquisa na web")
                 .setView(form)
@@ -997,7 +998,8 @@ public final class MainActivity extends Activity {
                     try {
                         SecureStore.put(this, "brave_search_key", value);
                         dialog.dismiss();
-                        renderTab("agents");
+                        if (returnToChat) renderChat();
+                        else renderTab("agents");
                     } catch (Exception error) {
                         toast("Não foi possível proteger a chave no Android Keystore.");
                     }
@@ -1842,6 +1844,7 @@ public final class MainActivity extends Activity {
                         }
                         answer = citations.toString();
                     }
+                    final String answerToDisplay = answer;
                     final String interactionId = nextGeminiId;
                     runOnUiThread(() -> {
                         if (isFinishing()) return;
@@ -1851,7 +1854,7 @@ public final class MainActivity extends Activity {
                             chat.geminiProviderId = provider.id;
                             chat.geminiModel = provider.model;
                         }
-                        pending.text = answer;
+                        pending.text = answerToDisplay;
                         saveData();
                         if (requestChatId.equals(activeChatId) && isChatVisible()) {
                             draftText = composeInput.getText().toString();
