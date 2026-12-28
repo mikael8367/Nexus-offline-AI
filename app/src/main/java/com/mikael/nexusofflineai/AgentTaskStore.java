@@ -65,16 +65,20 @@ final class AgentTaskStore {
     }
 
     static void enqueue(Context context, Task task, long delayMinutes, boolean replace) {
-        Constraints constraints = new Constraints.Builder()
-                .setRequiredNetworkType(NetworkType.CONNECTED)
-                .build();
+        Constraints.Builder constraints = new Constraints.Builder();
+        if (task.requiresNetwork) {
+            constraints.setRequiredNetworkType(NetworkType.CONNECTED);
+        }
         Data input = new Data.Builder().putString(AgentTaskWorker.KEY_TASK_ID, task.id).build();
-        OneTimeWorkRequest request = new OneTimeWorkRequest.Builder(AgentTaskWorker.class)
-                .setInputData(input)
-                .setConstraints(constraints)
-                .setInitialDelay(Math.max(0, delayMinutes), TimeUnit.MINUTES)
-                .addTag(WORK_PREFIX + task.id)
-                .build();
+        OneTimeWorkRequest.Builder requestBuilder =
+                new OneTimeWorkRequest.Builder(AgentTaskWorker.class)
+                        .setInputData(input)
+                        .setInitialDelay(Math.max(0, delayMinutes), TimeUnit.MINUTES)
+                        .addTag(WORK_PREFIX + task.id);
+        if (task.requiresNetwork) {
+            requestBuilder.setConstraints(constraints.build());
+        }
+        OneTimeWorkRequest request = requestBuilder.build();
 
         WorkManager.getInstance(context).enqueueUniqueWork(
                 WORK_PREFIX + task.id,
@@ -105,6 +109,8 @@ final class AgentTaskStore {
             item.put("title", task.title);
             item.put("objective", task.objective);
             item.put("providerId", task.providerId);
+            item.put("modelUri", task.modelUri);
+            item.put("requiresNetwork", task.requiresNetwork);
             item.put("createdAt", task.createdAt);
             item.put("deadlineAt", task.deadlineAt);
             item.put("intervalMinutes", task.intervalMinutes);
@@ -130,6 +136,9 @@ final class AgentTaskStore {
         task.title = item.optString("title", "Tarefa");
         task.objective = item.optString("objective", "");
         task.providerId = item.optString("providerId", "");
+        task.modelUri = item.optString("modelUri", "");
+        task.requiresNetwork = item.optBoolean("requiresNetwork",
+                !"local".equals(task.providerId));
         task.createdAt = item.optLong("createdAt", System.currentTimeMillis());
         task.deadlineAt = item.optLong("deadlineAt", task.createdAt);
         task.intervalMinutes = item.optInt("intervalMinutes", 15);
@@ -153,6 +162,8 @@ final class AgentTaskStore {
         String title = "Nova tarefa de agente";
         String objective = "";
         String providerId = "";
+        String modelUri = "";
+        boolean requiresNetwork = true;
         long createdAt = System.currentTimeMillis();
         long deadlineAt = createdAt + TimeUnit.HOURS.toMillis(24);
         int intervalMinutes = 15;
