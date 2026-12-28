@@ -15,13 +15,15 @@ import okhttp3.Request;
 import okhttp3.RequestBody;
 import okhttp3.Response;
 
-/** Read-only GitHub account and repository requests. */
+/** GitHub account lookups plus a guarded REST bridge for approved agent actions. */
 final class GitHubClient {
     private static final String API = "https://api.github.com";
     private static final OkHttpClient AGENT_HTTP = new OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .callTimeout(45, TimeUnit.SECONDS)
+            .followRedirects(false)
+            .followSslRedirects(false)
             .build();
 
     private GitHubClient() { }
@@ -61,8 +63,8 @@ final class GitHubClient {
             throw new IllegalArgumentException("Método GitHub não permitido para agentes.");
         }
         if (path == null || !path.startsWith("/") || path.startsWith("//")
-                || path.contains("..") || path.contains("\\\\")
-                || path.contains("\\r") || path.contains("\\n")
+                || path.contains("..") || path.contains("\\")
+                || path.indexOf('\r') >= 0 || path.indexOf('\n') >= 0
                 || path.contains("://")) {
             throw new IllegalArgumentException("Caminho relativo da API GitHub inválido.");
         }
