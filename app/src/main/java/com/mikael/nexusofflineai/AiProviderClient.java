@@ -94,6 +94,75 @@ final class AiProviderClient {
 
 
 
+
+    static JSONArray listModels(String providerType, String chatEndpoint,
+                                String apiKey) throws Exception {
+        if (apiKey == null || apiKey.trim().isEmpty()) {
+            throw new IllegalArgumentException("Configure a chave do provedor primeiro.");
+        }
+        final String modelsEndpoint;
+        if ("gemini".equals(providerType)) {
+            modelsEndpoint = "https://generativelanguage.googleapis.com/v1beta/models";
+        } else if ("claude".equals(providerType)) {
+            modelsEndpoint = "https://api.anthropic.com/v1/models";
+        } else {
+            String suffix = "/chat/completions";
+            if (chatEndpoint == null || !chatEndpoint.endsWith(suffix)) {
+                throw new IllegalArgumentException(
+                        "O endpoint personalizado não usa o formato /chat/completions.");
+            }
+            modelsEndpoint = chatEndpoint.substring(
+                    0, chatEndpoint.length() - suffix.length()) + "/models";
+        }
+
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(modelsEndpoint).openConnection();
+            connection.setRequestMethod("GET");
+            connection.setConnectTimeout(15000);
+            connection.setReadTimeout(25000);
+            connection.setUseCaches(false);
+            connection.setRequestProperty("Accept", "application/json");
+            connection.setRequestProperty("User-Agent", "Nexus-Offline-AI/0.3.0");
+            if ("gemini".equals(providerType)) {
+                connection.setRequestProperty("x-goog-api-key", apiKey);
+            } else if ("claude".equals(providerType)) {
+                connection.setRequestProperty("x-api-key", apiKey);
+                connection.setRequestProperty("anthropic-version", "2026-10-21");
+            } else {
+                connection.setRequestProperty("Authorization", "Bearer " + apiKey);
+            }
+
+            int status = connection.getResponseCode();
+            InputStream stream = status >= 200 && status < 300
+                    ? connection.getInputStream() : connection.getErrorStream();
+            String response = readLimited(stream, 1024 * 1024);
+            if (status < 200 || status >= 300) {
+                throw new IllegalStateException(readApiError(response, status));
+            }
+
+            JSONObject root = new JSONObject(response);
+            JSONArray data = root.optJSONArray("data");
+            if (data == null) data = root.optJSONArray("models");
+            JSONArray ids = new JSONArray();
+            java.util.HashSet<String> unique = new java.util.HashSet<>();
+            if (data == null) return ids;
+
+            for (int i = 0; i < data.length() && ids.length() < 200; i++) {
+                JSONObject item = data.optJSONObject(i);
+                if (item == null) continue;
+                String id = item.optString("id", item.optString("name", "")).trim();
+                if ("gemini".equals(providerType) && id.startsWith("models/")) {
+                    id = id.substring("models/".length());
+                }
+                if (!id.isEmpty() && unique.add(id)) ids.put(id);
+            }
+            return ids;
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
     static String claudeChat(String endpoint, String model, String apiKey,
                               JSONArray messages) throws Exception {
         if (!"https://api.anthropic.com/v1/messages".equals(endpoint)) {
