@@ -128,6 +128,8 @@ public final class AgentTaskWorker extends Worker {
             }
 
             if (isStopped()) return Result.retry();
+            AgentTaskStore.Task latest = AgentTaskStore.get(context, task.id);
+            boolean pauseRequested = latest != null && "PAUSED".equals(latest.status);
             // Clear only after the provider returned successfully. Failed attempts keep their tool context.
             task.lastGithubResult = "";
             task.lastBrowserResult = "";
@@ -138,6 +140,10 @@ public final class AgentTaskWorker extends Worker {
             }
             handleAgentOutput(context, task, answer, githubToken);
             task.steps++;
+            if (pauseRequested && "RUNNING".equals(task.status)) {
+                task.status = "PAUSED";
+                task.log("A etapa atual foi concluída após o pedido de pausa; nenhuma próxima etapa foi agendada.");
+            }
             AgentTaskStore.save(context, task);
 
             if ("RUNNING".equals(task.status)) {
