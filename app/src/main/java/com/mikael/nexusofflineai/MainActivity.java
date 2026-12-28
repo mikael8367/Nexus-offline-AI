@@ -505,6 +505,9 @@ public final class MainActivity extends Activity {
         body.addView(actionButton("＋  Gemini", true,
                 () -> configureProvider("gemini", null)));
         space(body, 7);
+        body.addView(actionButton("＋  Claude", false,
+                () -> configureProvider("claude", null)));
+        space(body, 7);
         body.addView(actionButton("＋  OpenRouter", false,
                 () -> configureProvider("openrouter", null)));
         space(body, 7);
@@ -593,6 +596,10 @@ public final class MainActivity extends Activity {
                 name = "Google Gemini";
                 endpoint = "https://generativelanguage.googleapis.com/v1beta/interactions";
                 model = "gemini-3.8-flash";
+            } else if ("claude".equals(type)) {
+                name = "Anthropic Claude";
+                endpoint = "https://api.anthropic.com/v1/messages";
+                model = "claude-sonnet-5-5";
             } else if ("openrouter".equals(type)) {
                 name = "OpenRouter";
                 endpoint = "https://openrouter.ai/api/v1/chat/completions";
@@ -689,8 +696,10 @@ public final class MainActivity extends Activity {
             return false;
         }
         if (value.toLowerCase(Locale.ROOT).endsWith("/chat/completions")) return true;
-        return "generativelanguage.googleapis.com".equalsIgnoreCase(uri.getHost())
-                && "/v1beta/interactions".equals(uri.getPath());
+        if ("generativelanguage.googleapis.com".equalsIgnoreCase(uri.getHost())
+                && "/v1beta/interactions".equals(uri.getPath())) return true;
+        return "api.anthropic.com".equalsIgnoreCase(uri.getHost())
+                && "/v1/messages".equals(uri.getPath());
     }
 
     private AiProvider findAiProvider(String id) {
@@ -753,6 +762,9 @@ public final class MainActivity extends Activity {
                 if ("gemini".equals(provider.type)) {
                     answer = AiProviderClient.geminiChat(provider.endpoint,
                             provider.model, key, "Responda somente: conexão OK.", "").text;
+                } else if ("claude".equals(provider.type)) {
+                    answer = AiProviderClient.claudeChat(
+                            provider.endpoint, provider.model, key, messages);
                 } else {
                     answer = AiProviderClient.chat(
                             provider.endpoint, provider.model, key, messages);
@@ -1349,6 +1361,9 @@ public final class MainActivity extends Activity {
                                 requestEndpoint, requestModel, requestKey, value, previousGeminiId);
                         answer = result.text;
                         nextGeminiId = result.interactionId;
+                    } else if ("claude".equals(provider.type)) {
+                        answer = AiProviderClient.claudeChat(
+                                requestEndpoint, requestModel, requestKey, payload);
                     } else {
                         answer = AiProviderClient.chat(
                                 requestEndpoint, requestModel, requestKey, payload);
