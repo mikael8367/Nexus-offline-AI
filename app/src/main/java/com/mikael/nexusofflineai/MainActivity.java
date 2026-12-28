@@ -88,6 +88,12 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    protected void onDestroy() {
+        networkExecutor.shutdownNow();
+        super.onDestroy();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         updateSystemBars();
@@ -1624,7 +1630,41 @@ public final class MainActivity extends Activity {
                 getSharedPreferences(PREFS, MODE_PRIVATE);
         darkMode = prefs.getBoolean("dark_mode", true);
         selectedModelUri = prefs.getString("selected_model", "");
+        activeAiProviderId = prefs.getString("active_ai_provider", "local");
+        githubUsername = prefs.getString("github_username", "");
         try {
+            JSONArray providerArray = new JSONArray(
+                    prefs.getString("ai_providers", "[]"));
+            for (int i = 0; i < providerArray.length(); i++) {
+                JSONObject obj = providerArray.getJSONObject(i);
+                AiProvider provider = new AiProvider();
+                provider.id = obj.optString("id", "");
+                provider.type = obj.optString("type", "custom");
+                provider.name = obj.optString("name", "Provedor");
+                provider.endpoint = obj.optString("endpoint", "");
+                provider.model = obj.optString("model", "");
+                if (!provider.id.isEmpty() && isValidChatEndpoint(provider.endpoint)
+                        && !provider.model.isEmpty()) {
+                    aiProviders.add(provider);
+                }
+            }
+            JSONArray repos = new JSONArray(prefs.getString("github_repositories", "[]"));
+            for (int i = 0; i < repos.length(); i++) {
+                JSONObject obj = repos.optJSONObject(i);
+                if (obj == null) continue;
+                GitHubRepo item = new GitHubRepo();
+                item.fullName = obj.optString("fullName", "");
+                item.htmlUrl = obj.optString("htmlUrl", "");
+                item.privateRepo = obj.optBoolean("private", false);
+                if (!item.fullName.isEmpty() && item.htmlUrl.startsWith("https://")) {
+                    githubRepos.add(item);
+                }
+            }
+            if (!"local".equals(activeAiProviderId)
+                    && findAiProvider(activeAiProviderId) == null) {
+                activeAiProviderId = "local";
+            }
+
             JSONArray modelArray = new JSONArray(prefs.getString("models", "[]"));
             for (int i = 0; i < modelArray.length(); i++) {
                 JSONObject obj = modelArray.getJSONObject(i);
@@ -1670,6 +1710,30 @@ public final class MainActivity extends Activity {
             } catch (JSONException ignored) { }
         }
 
+        JSONArray providerArray = new JSONArray();
+        for (AiProvider provider : aiProviders) {
+            JSONObject obj = new JSONObject();
+            try {
+                obj.put("id", provider.id);
+                obj.put("type", provider.type);
+                obj.put("name", provider.name);
+                obj.put("endpoint", provider.endpoint);
+                obj.put("model", provider.model);
+                providerArray.put(obj);
+            } catch (JSONException ignored) { }
+        }
+
+        JSONArray repoArray = new JSONArray();
+        for (GitHubRepo repo : githubRepos) {
+            JSONObject obj = new JSONObject();
+            try {
+                obj.put("fullName", repo.fullName);
+                obj.put("htmlUrl", repo.htmlUrl);
+                obj.put("private", repo.privateRepo);
+                repoArray.put(obj);
+            } catch (JSONException ignored) { }
+        }
+
         JSONArray chatArray = new JSONArray();
         for (Conversation chat : conversations) {
             JSONObject obj = new JSONObject();
@@ -1695,6 +1759,10 @@ public final class MainActivity extends Activity {
                 .putString("selected_model", selectedModelUri)
                 .putString("models", modelArray.toString())
                 .putString("chats", chatArray.toString())
+                .putString("ai_providers", providerArray.toString())
+                .putString("active_ai_provider", activeAiProviderId)
+                .putString("github_username", githubUsername)
+                .putString("github_repositories", repoArray.toString())
                 .apply();
     }
 
@@ -1898,5 +1966,19 @@ public final class MainActivity extends Activity {
     private static final class ModelFile {
         String name = "modelo.gguf";
         String uri = "";
+    }
+
+    private static final class AiProvider {
+        String id = "";
+        String type = "custom";
+        String name = "Provedor";
+        String endpoint = "";
+        String model = "";
+    }
+
+    private static final class GitHubRepo {
+        String fullName = "";
+        String htmlUrl = "";
+        boolean privateRepo;
     }
 }
