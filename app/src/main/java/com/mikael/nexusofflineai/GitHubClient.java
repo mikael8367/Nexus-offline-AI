@@ -43,7 +43,8 @@ final class GitHubClient {
         }
         String verb = method == null ? "" : method.trim().toUpperCase();
         if (!"GET".equals(verb) && !"POST".equals(verb)
-                && !"PATCH".equals(verb) && !"PUT".equals(verb)) {
+                && !"PATCH".equals(verb) && !"PUT".equals(verb)
+                && !"DELETE".equals(verb)) {
             throw new IllegalArgumentException("Método GitHub não permitido para agentes.");
         }
         if (path == null || !path.startsWith("/") || path.startsWith("//")
@@ -70,7 +71,7 @@ final class GitHubClient {
             connection.setRequestProperty("Authorization", "Bearer " + token);
             connection.setRequestProperty("X-GitHub-Api-Version", "2026-03-10");
             connection.setRequestProperty("User-Agent", "Nexus-Offline-AI");
-            if (!"GET".equals(verb)) {
+            if (!"GET".equals(verb) && payload != null) {
                 connection.setDoOutput(true);
                 connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
                 byte[] body = (payload == null ? new JSONObject() : payload)
