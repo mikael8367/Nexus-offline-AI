@@ -1,19 +1,28 @@
 # Nexus Offline AI
 
-Aplicativo Android nativo para preparar a execução local de modelos GGUF com llama.cpp.
+Aplicativo Android nativo (Java + C++) para organizar modelos GGUF e conversar com provedores de IA via API.
 
-## Interface implementada
+## Recursos implementados na interface
 
-- Início com atalhos para programação, explicação de código, escrita e ideias.
+- Início com atalhos de programação, explicação de código, escrita e ideias.
 - Histórico local com busca, renomear e excluir conversas.
-- Biblioteca de arquivos GGUF com seleção e remoção do registro local.
-- Tela de conversa com seletor de modelo, anexo, ditado do Android, copiar e compartilhar.
-- Ajustes com tema escuro/claro e diagnóstico da biblioteca JNI.
-- Navegação inferior com animações leves.
+- Biblioteca GGUF: escolher arquivo pelo seletor Android, definir um nome próprio, selecionar, renomear e remover o registro.
+- A biblioteca guarda a URI persistente do documento; o arquivo original permanece no local escolhido pelo usuário e não é copiado para a memória privada do app.
+- Aba IAs com OpenRouter, Groq, Mistral e endpoint OpenAI-compatible personalizado.
+- Configuração de endpoint HTTPS, ID do modelo e chave de API.
+- Envio de texto e histórico para provedores OpenAI-compatible configurados; respostas aparecem no chat.
+- Chaves de API e token GitHub criptografados com AES/GCM usando chave mantida pelo Android Keystore.
+- Integração GitHub em modo somente leitura: valida a conta e lista até 20 repositórios recentes.
+- Ajustes com tema escuro/claro, diagnóstico JNI e navegação inferior animada.
 
-## Estado real da execução
+## Limitações atuais
 
-A interface e o armazenamento local foram implementados. O aplicativo ainda **não carrega GGUF nem gera respostas de IA**. As mensagens de conversa são salvas localmente e a interface informa explicitamente que o motor de inferência ainda não está conectado. Os anexos são registrados como URIs do seletor de documentos, mas seu conteúdo ainda não é interpretado pelo motor.
+- O carregador local GGUF e a geração de texto com llama.cpp ainda não estão ligados à interface. Selecionar um GGUF registra o documento, mas não o executa.
+- Os provedores online aceitam mensagens de texto. Envio de anexos para esses provedores ainda não está implementado.
+- O endpoint personalizado precisa ser HTTPS e compatível com o formato OpenAI Chat Completions (/chat/completions).
+- O endpoint OpenAI-compatible da Mistral está documentado pelo provedor como preview; compatibilidade e recursos podem variar conforme modelo.
+- A conexão GitHub lista conta e repositórios; não cria, altera, envia nem exclui arquivos ou branches.
+- Serviços online podem ter custos, limites e regras próprias. O usuário fornece e administra suas próprias chaves.
 
 ## Tecnologias
 
@@ -21,19 +30,20 @@ A interface e o armazenamento local foram implementados. O aplicativo ainda **n�
 - Android Gradle Plugin 8.7.3
 - Android SDK 35
 - NDK e CMake 3.22.1
-- llama.cpp (atualmente obtido pelo CMake a partir de `master`)
-- ABI inicial: `arm64-v8a`
+- llama.cpp (atualmente baixado pelo CMake a partir de master; versão ainda não fixada)
+- ABI inicial: arm64-v8a
+- Android Keystore + AES/GCM para segredos
 
 ## Build
 
-O workflow GitHub Actions em `.github/workflows/android-apk.yml` compila o APK de depuração ARM64 e publica o resultado como artefato do workflow. A primeira compilação baixa o llama.cpp e precisa de conexão com a internet.
+O workflow .github/workflows/android-apk.yml é manual (workflow_dispatch). Ele compila o APK de depuração ARM64 e publica o artefato quando for iniciado manualmente na aba Actions.
 
 ## Próximas etapas técnicas
 
-1. Fixar uma revisão específica do llama.cpp e confirmar compatibilidade das APIs.
-2. Implementar carregamento/descarregamento do modelo GGUF pela JNI.
-3. Conectar a geração incremental, cancelamento e liberação de memória.
-4. Ler e processar os anexos selecionados.
-5. Validar uso de RAM, estabilidade e desempenho em dispositivos ARM64 de entrada.
+1. Fixar uma revisão específica do llama.cpp e validar as APIs nativas.
+2. Implementar carregamento/descarregamento GGUF pela JNI.
+3. Ligar geração incremental, cancelamento e liberação de memória.
+4. Fazer upload de anexos de forma explícita e consentida para provedores que suportem arquivos.
+5. Testar chamadas reais de API, GitHub em diferentes permissões, uso de RAM e estabilidade em dispositivos ARM64 de entrada.
 
-Nenhuma compilação real ou execução de modelo é declarada apenas pela existência do workflow ou da interface.
+Não declare build real ou execução de modelo sem executar os testes correspondentes.
